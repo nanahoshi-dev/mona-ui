@@ -948,6 +948,13 @@
         "kind": "output",
         "name": "dragStart",
         "type": "DragStartEvent<D>"
+      },
+      {
+        "description": "Lets the secondary button drag the element too, as the right button drags in a file explorer,\nwhose drop asks what to do. Such a drag's `button` is `\"secondary\"`, and the context menu its release would\nopen is swallowed.",
+        "kind": "input",
+        "name": "secondaryDrag",
+        "type": "boolean",
+        "defaultValue": "false"
       }
     ]
   },
@@ -1600,6 +1607,13 @@
         "kind": "output",
         "name": "rowDropLeave",
         "type": "DropTargetEvent<T>"
+      },
+      {
+        "description": "Lets the secondary button drag rows too, as the right button drags in a file explorer, whose drop\nasks what to do. Such a drag's `button` is `\"secondary\"`, it takes the rows the main button would, and the\ncontext menu its release would open is swallowed.",
+        "kind": "input",
+        "name": "rowSecondaryDrag",
+        "type": "boolean",
+        "defaultValue": "false"
       }
     ]
   },
@@ -20623,6 +20637,13 @@
         "name": "tileHeight",
         "type": "number",
         "defaultValue": "112"
+      },
+      {
+        "description": "With `tileDraggable`, lets the secondary button drag tiles too, as the right button drags in a file\nexplorer, whose drop asks what to do. Such a drag's `button` is `\"secondary\"`, it takes the tiles the main button\nwould, and the context menu its release would open is swallowed.",
+        "kind": "input",
+        "name": "tileSecondaryDrag",
+        "type": "boolean",
+        "defaultValue": "false"
       },
       {
         "description": "Width of every tile, in pixels.",

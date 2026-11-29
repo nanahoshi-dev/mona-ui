@@ -21,6 +21,7 @@ import { DRAG_SCROLL_EDGE, DragDropService } from "../services/drag-drop.service
                 [monaDraggable]="items()"
                 [dragDisabled]="disabled()"
                 [dragPreview]="usePreview() ? preview : null"
+                [secondaryDrag]="secondary()"
                 (click)="onClick()"
                 (dragEnd)="ends.push($event)"
                 (dragStart)="onStart($event)">
@@ -63,6 +64,7 @@ class HostComponent {
     public readonly innerDisabled = signal(false);
     public readonly items = signal(["a.txt", "b.txt"]);
     public readonly leaves: DropTargetEvent[] = [];
+    public readonly secondary = signal(false);
     public readonly starts: DragStartEvent<string[]>[] = [];
     public readonly usePreview = signal(false);
     public readonly verdict = signal<DropEffect | null>(null);
@@ -189,9 +191,18 @@ describe("drag and drop", () => {
 
         expect(host.drops).toEqual([
             {
-                drag: { altKey: false, ctrlKey: false, data: ["a.txt", "b.txt"], metaKey: false, shiftKey: false },
+                drag: {
+                    altKey: false,
+                    button: "main",
+                    ctrlKey: false,
+                    data: ["a.txt", "b.txt"],
+                    metaKey: false,
+                    shiftKey: false
+                },
                 effect: "move",
-                target: "Inner"
+                target: "Inner",
+                x: 150,
+                y: 10
             }
         ]);
         expect(host.leaves).toEqual([]);
@@ -430,6 +441,110 @@ describe("drag and drop", () => {
         expect(results.violations).toEqual([]);
     });
 
+    describe("with the secondary button", () => {
+        const down = { button: 2, buttons: 2 };
+        const held = { buttons: 2 };
+        const up = { button: 2 };
+        const contextMenu = (id: string): MouseEvent => {
+            const event = new MouseEvent("contextmenu", { bubbles: true, button: 2, cancelable: true });
+            element(id).dispatchEvent(event);
+            return event;
+        };
+
+        beforeEach(() => {
+            host.secondary.set(true);
+            settle();
+        });
+
+        afterEach(async () => {
+            // What a release swallows waits for the rest of its task: the next test's clicks are its own.
+            await new Promise(resolve => setTimeout(resolve));
+        });
+
+        it("drags where the source lets it, says so to the targets, and drops where it's let go", () => {
+            press("source", down);
+            move(150, 10, held);
+
+            expect(host.starts).toHaveLength(1);
+            expect(host.enters).toEqual([
+                expect.objectContaining({ drag: expect.objectContaining({ button: "secondary" }), target: "Inner" })
+            ]);
+
+            release(160, 20, up);
+
+            expect(host.drops).toEqual([
+                expect.objectContaining({
+                    drag: expect.objectContaining({ button: "secondary" }),
+                    effect: "move",
+                    target: "Inner",
+                    x: 160,
+                    y: 20
+                })
+            ]);
+            expect(host.ends.map(end => end.effect)).toEqual(["move"]);
+        });
+
+        it("swallows the context menu its release opens, but not a later one", async () => {
+            const seen: Event[] = [];
+            const listener = (event: Event): void => {
+                seen.push(event);
+            };
+            document.addEventListener("contextmenu", listener);
+            press("source", down);
+            move(150, 10, held);
+            release(150, 10, up);
+
+            expect(contextMenu("inner").defaultPrevented).toBe(true);
+            expect(seen).toEqual([]);
+
+            await new Promise(resolve => setTimeout(resolve));
+
+            expect(contextMenu("inner").defaultPrevented).toBe(false);
+            expect(seen).toHaveLength(1);
+            document.removeEventListener("contextmenu", listener);
+        });
+
+        it("swallows the context menu of the release after Escape cancels the drag", () => {
+            press("source", down);
+            move(150, 10, held);
+            key("keydown", "Escape");
+            settle();
+            release(150, 10, up);
+
+            expect(contextMenu("inner").defaultPrevented).toBe(true);
+            expect(host.drops).toEqual([]);
+            expect(host.ends.map(end => end.effect)).toEqual(["none"]);
+        });
+
+        it("ends without a drop when the secondary button was let go where the page couldn't see it", () => {
+            press("source", down);
+            move(150, 10, held);
+            move(160, 10, { buttons: 1 });
+
+            expect(preview()).toBeNull();
+            expect(host.drops).toEqual([]);
+            expect(host.ends.map(end => end.effect)).toEqual(["none"]);
+        });
+
+        it("starts no drag where a context menu opened as the button went down, as on macOS and Linux", () => {
+            press("source", down);
+            contextMenu("source");
+            move(150, 10, held);
+
+            expect(host.starts).toEqual([]);
+            expect(preview()).toBeNull();
+        });
+
+        it("leaves the context menu after a drag of the main button alone", () => {
+            press("source");
+            move(150);
+            release(150);
+
+            expect(host.drops.map(drop => drop.drag.button)).toEqual(["main"]);
+            expect(contextMenu("inner").defaultPrevented).toBe(false);
+        });
+    });
+
     describe("leaving the page", () => {
         let service: DragDropService;
 
@@ -522,9 +637,18 @@ describe("drag and drop", () => {
 
             expect(host.enters).toEqual([
                 {
-                    drag: { altKey: false, ctrlKey: false, data: ["c.txt"], metaKey: false, shiftKey: true },
+                    drag: {
+                        altKey: false,
+                        button: "main",
+                        ctrlKey: false,
+                        data: ["c.txt"],
+                        metaKey: false,
+                        shiftKey: true
+                    },
                     effect: "move",
-                    target: "Inner"
+                    target: "Inner",
+                    x: 150,
+                    y: 10
                 }
             ]);
             expect(element("inner").hasAttribute("data-drop-target")).toBe(true);
@@ -557,9 +681,18 @@ describe("drag and drop", () => {
 
             expect(host.drops).toEqual([
                 {
-                    drag: { altKey: false, ctrlKey: true, data: ["c.txt"], metaKey: false, shiftKey: false },
+                    drag: {
+                        altKey: false,
+                        button: "main",
+                        ctrlKey: true,
+                        data: ["c.txt"],
+                        metaKey: false,
+                        shiftKey: false
+                    },
                     effect: "copy",
-                    target: "Inner"
+                    target: "Inner",
+                    x: 150,
+                    y: 10
                 }
             ]);
             expect(element("inner").hasAttribute("data-drop-target")).toBe(false);

@@ -24,4 +24,6 @@ export interface GridRowDragDrop {
     leave(event: DropTargetEvent): void;
     /** The template that follows the pointer, or null for the default preview. */
     readonly preview: Signal<TemplateRef<DragPreviewContext> | null | undefined>;
+    /** Whether the secondary button drags rows too. */
+    readonly secondaryDrag: Signal<boolean>;
 }

@@ -40,6 +40,7 @@ const VIEWPORT_HEIGHT = 464;
                 [items]="entries"
                 [tileDraggable]="draggable()"
                 [tileDropEffect]="effectFor"
+                [tileSecondaryDrag]="secondary()"
                 [(selectedKeys)]="selected"
                 (tileDragEnd)="ends.push($event)"
                 (tileDragStart)="starts.push($event)"
@@ -58,6 +59,7 @@ class HostComponent {
     public readonly ends: DragEndEvent<Entry[]>[] = [];
     public readonly enters: DropTargetEvent<Entry>[] = [];
     public readonly entries = ENTRIES;
+    public readonly secondary = signal(false);
     public readonly selected = signal<readonly unknown[]>([]);
     public readonly starts: DragStartEvent<Entry[]>[] = [];
 
@@ -205,6 +207,37 @@ describe("TileViewComponent drag and drop", () => {
         await settle();
 
         expect(host.selected()).toEqual([1, 2]);
+    });
+
+    it("drags with the secondary button only with tileSecondaryDrag, taking the tiles the main one would", async () => {
+        host.selected.set([2]);
+        await settle();
+        tile("notes.txt").dispatchEvent(pointer("pointerdown", 0, { button: 2, buttons: 2 }));
+        await over(150, { buttons: 2 });
+
+        expect(host.starts).toEqual([]);
+
+        await release(150, { button: 2 });
+        host.secondary.set(true);
+        await settle();
+        tile("notes.txt").dispatchEvent(pointer("pointerdown", 0, { button: 2, buttons: 2 }));
+        await over(150, { buttons: 2 });
+
+        expect(host.selected()).toEqual([3]);
+        expect(host.starts.map(start => start.data.map(entry => entry.name))).toEqual([["notes.txt"]]);
+        expect(host.enters).toEqual([
+            expect.objectContaining({ drag: expect.objectContaining({ button: "secondary" }), target: ENTRIES[1] })
+        ]);
+
+        await release(150, { button: 2 });
+
+        expect(host.drops).toEqual([
+            expect.objectContaining({
+                drag: expect.objectContaining({ button: "secondary" }),
+                effect: "move",
+                target: ENTRIES[1]
+            })
+        ]);
     });
 
     it("drags nothing unless tiles can be dragged", async () => {

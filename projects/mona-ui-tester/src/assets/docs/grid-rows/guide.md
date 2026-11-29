@@ -123,7 +123,7 @@ protected readonly rowEffect = (drag: DragInfo, entry: Entry): DropEffect | null
     !entry.folder ? null : (drag.data as Entry[]).includes(entry) ? "none" : "move";
 ```
 
-Import `GridRowDragDropDirective` from `@nanahoshi/mona-ui/grid`, and `type DragInfo` and `type DropEffect` from `@nanahoshi/mona-ui/drag-drop`. `[monaGridRowDragDrop]="false"` leaves rows as drop targets that can't be dragged. A `monaDragPreview` template inside `mona-grid` follows the pointer, with the dragged items as its implicit value. Effects, keys and previews are on [Drag and Drop](/components/drag-drop).
+Import `GridRowDragDropDirective` from `@nanahoshi/mona-ui/grid`, and `type DragInfo` and `type DropEffect` from `@nanahoshi/mona-ui/drag-drop`. `[monaGridRowDragDrop]="false"` leaves rows as drop targets that can't be dragged. `rowSecondaryDrag` lets the secondary button drag rows too, as the right button does in a file explorer, whose drop asks what to do: see [The secondary button](/components/drag-drop#the-secondary-button). A `monaDragPreview` template inside `mona-grid` follows the pointer, with the dragged items as its implicit value. Effects, keys and previews are on [Drag and Drop](/components/drag-drop).
 
 ### Row Classes
 

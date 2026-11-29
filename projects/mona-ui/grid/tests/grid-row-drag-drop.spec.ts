@@ -44,6 +44,7 @@ const ENTRIES: Entry[] = [
                 [monaGridRowDragDrop]="draggable()"
                 [monaGridSelectable]="{ mode: 'multiple', selectOnRowClick: true }"
                 [rowDropEffect]="effectFor"
+                [rowSecondaryDrag]="secondary()"
                 [selectedKeys]="selected()"
                 selectBy="id"
                 (rowDragEnd)="ends.push($event)"
@@ -65,6 +66,7 @@ class HostComponent {
     public readonly ends: DragEndEvent<Entry[]>[] = [];
     public readonly enters: DropTargetEvent<Entry>[] = [];
     public readonly entries = ENTRIES;
+    public readonly secondary = signal(false);
     public readonly selected = signal<unknown[]>([]);
     public readonly selections: unknown[][] = [];
     public readonly starts: DragStartEvent<Entry[]>[] = [];
@@ -210,6 +212,37 @@ describe("GridRowDragDropDirective", () => {
         await settle();
 
         expect(host.selections).toEqual([]);
+    });
+
+    it("drags with the secondary button only with rowSecondaryDrag, taking the rows the main one would", async () => {
+        host.selected.set([2]);
+        await settle();
+        cell("notes.txt").dispatchEvent(pointer("pointerdown", 0, { button: 2, buttons: 2 }));
+        await over(150, { buttons: 2 });
+
+        expect(host.starts).toEqual([]);
+
+        await release(150, { button: 2 });
+        host.secondary.set(true);
+        await settle();
+        cell("notes.txt").dispatchEvent(pointer("pointerdown", 0, { button: 2, buttons: 2 }));
+        await over(150, { buttons: 2 });
+
+        expect(host.selections).toEqual([[3]]);
+        expect(host.starts.map(start => start.data.map(entry => entry.name))).toEqual([["notes.txt"]]);
+        expect(host.enters).toEqual([
+            expect.objectContaining({ drag: expect.objectContaining({ button: "secondary" }), target: ENTRIES[1] })
+        ]);
+
+        await release(150, { button: 2 });
+
+        expect(host.drops).toEqual([
+            expect.objectContaining({
+                drag: expect.objectContaining({ button: "secondary" }),
+                effect: "move",
+                target: ENTRIES[1]
+            })
+        ]);
     });
 
     it("leaves rows as drop targets only when they can't be dragged", async () => {
