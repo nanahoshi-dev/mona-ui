@@ -213,6 +213,9 @@ export class GridComponent<T> implements GridVariantInput {
 
     private readonly footerScrollElement = viewChild<ElementRef<HTMLDivElement>>("footerScrollElement");
 
+    /** The element with the grid's role, which holds the focus while a virtual list has scrolled out its cell's row. */
+    private readonly gridElement = viewChild.required<ElementRef<HTMLDivElement>>("gridElement");
+
     /**
      * Every row of the grid: header rows, add row, body rows (group, detail and group footer rows included) and
      * footer. Exact when every row is drawn or rows are plain; -1 (unknown) for paged groups or detail rows.
@@ -583,6 +586,7 @@ export class GridComponent<T> implements GridVariantInput {
             write: () => this.syncToolbarFocusTargets()
         });
         this.#gridNavigationService.setViewport({
+            gridElement: () => this.gridElement().nativeElement,
             scrollElement: () => this.gridService.bodyScrollElement(),
             stickyInset: () => this.gridService.stickyInset()
         });
@@ -789,6 +793,16 @@ export class GridComponent<T> implements GridVariantInput {
     /** A press on the empty grid's body keeps the focus in the grid. */
     protected onEmptyBodyMouseDown(event: MouseEvent): void {
         this.#gridNavigationService.keepFocusOnPress(event);
+    }
+
+    /** The focus going into the grid, other than to the grid itself, ends its hold on the focus for a row scrolled out. */
+    protected onGridFocusIn(event: FocusEvent): void {
+        this.#gridNavigationService.notifyFocusIn(event.target);
+    }
+
+    /** Keys on the grid itself, which has the focus while the focused row is scrolled out, go to that row. */
+    protected onGridKeydown(event: KeyboardEvent): void {
+        this.#gridNavigationService.handleHeldKeydown(event);
     }
 
     protected onGroupColumnReorder(column: Column, moveAs: "prev" | "next"): void {
@@ -1208,14 +1222,19 @@ export class GridComponent<T> implements GridVariantInput {
                 // Rows that share none with the rows before, as another folder's in a file list, start again at the
                 // first row; the focus goes there if it was in the rows.
                 const focusedCell = untracked(() => this.#gridNavigationService.getFocusedCell());
+                // The grid itself holds the focus for a row scrolled out, which counts as the rows having it.
                 const focusInBody =
-                    focusedCell?.section === "body" && focusedCell.element.contains(host.ownerDocument.activeElement);
+                    (focusedCell?.section === "body" &&
+                        focusedCell.element.contains(host.ownerDocument.activeElement)) ||
+                    untracked(() => this.#gridNavigationService.holdsFocus());
                 this.#afterCellsRegister(() => {
                     if (this.gridService.editContext() != null) {
                         return;
                     }
                     const active = host.ownerDocument.activeElement;
-                    const stayed = this.gridService.bodyTableElement()?.contains(active) === true;
+                    const stayed =
+                        this.gridService.bodyTableElement()?.contains(active) === true ||
+                        this.#gridNavigationService.holdsFocus();
                     const lost = active == null || active === host.ownerDocument.body || !active.isConnected;
                     this.#gridNavigationService.startAtFirstRow(focusInBody && (stayed || lost));
                 });

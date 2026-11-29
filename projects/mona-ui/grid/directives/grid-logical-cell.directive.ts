@@ -632,7 +632,7 @@ export class GridLogicalCellDirective {
             });
         fromEvent<FocusEvent>(host, "blur")
             .pipe(takeUntilDestroyed(this.#destroyRef))
-            .subscribe(() => this.#gridNavigationService.notifyCellBlur());
+            .subscribe(() => this.#gridNavigationService.notifyCellBlur(this.#cellKey()));
 
         // One keydown listener per cell handles copying, selection and navigation.
         fromEvent<KeyboardEvent>(host, "keydown")

@@ -50,6 +50,7 @@ class RowNavigationHostComponent {
             rowKey="id"
             [data]="rows()"
             [monaGridSelectable]="{ mode: 'multiple', selectOnRowClick: true }"
+            textField="name"
             [monaGridVirtualScroll]="{ height: 28 }"
             [resizeMethod]="120"
             [selectedKeys]="selectedKeys()"
@@ -345,5 +346,75 @@ describe("virtual grid row navigation", () => {
 
         expect(focusedText()).toBe("File 1000");
         expect(host.selectedKeys()).toEqual([1000]);
+    });
+
+    describe("with the focused row scrolled out", () => {
+        /** The element with the grid's role. */
+        function gridElement(): HTMLElement {
+            const element = root.querySelector<HTMLElement>("[role='grid']");
+            if (element == null) {
+                throw new Error("Expected the element with the grid role");
+            }
+            return element;
+        }
+
+        /** Scrolls the list as the wheel or the scrollbar would; jsdom doesn't scroll it itself. */
+        async function scrollTo(top: number): Promise<void> {
+            const viewport = root.querySelector<HTMLElement>("cdk-virtual-scroll-viewport");
+            if (viewport == null) {
+                throw new Error("Expected the virtual scroll viewport");
+            }
+            viewport.scrollTop = top;
+            viewport.dispatchEvent(new Event("scroll"));
+            await settle(fixture);
+            await settle(fixture);
+        }
+
+        beforeEach(async () => {
+            await scrollTo(500 * 28);
+        });
+
+        it("keeps the focus and the Tab stop on the grid, and gives them back to the row scrolled to again", async () => {
+            expect(document.activeElement).toBe(gridElement());
+            expect(gridElement().getAttribute("tabindex")).toBe("0");
+            expect(root.querySelectorAll("tbody [tabindex='0']")).toHaveLength(0);
+
+            await scrollTo(0);
+
+            expect(focusedText()).toBe("File 1");
+            expect(gridElement().hasAttribute("tabindex")).toBe(false);
+        });
+
+        it("goes on from the row with an arrow pressed meanwhile, once the row is back", async () => {
+            const down = press(gridElement(), "ArrowDown");
+            await settle(fixture);
+            expect(down.defaultPrevented).toBe(true);
+
+            await scrollTo(0);
+
+            expect(focusedText()).toBe("File 2");
+            expect(host.selectedKeys()).toEqual([2]);
+        });
+
+        it("finds a row by typing, from the row scrolled out", async () => {
+            const letter = press(gridElement(), "f");
+            await settle(fixture);
+            expect(letter.defaultPrevented).toBe(true);
+
+            await scrollTo(0);
+
+            expect(focusedText()).toBe("File 2");
+            expect(host.selectedKeys()).toEqual([2]);
+        });
+
+        it("lets keys the row has no use for go on from the grid", () => {
+            const keys: string[] = [];
+            root.addEventListener("keydown", event => keys.push(event.key));
+            const escape = press(gridElement(), "Escape");
+
+            expect(escape.defaultPrevented).toBe(false);
+            expect(keys).toEqual(["Escape"]);
+            expect(document.activeElement).toBe(gridElement());
+        });
     });
 });
