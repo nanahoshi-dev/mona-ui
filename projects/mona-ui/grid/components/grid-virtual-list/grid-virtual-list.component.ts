@@ -198,11 +198,14 @@ export class GridVirtualListComponent {
 
     /**
      * Lets keyboard navigation reach rows that aren't drawn: PageDown, Ctrl+End and the arrows scroll to the
-     * row, which takes focus once it is drawn. Scrolling the focused row out and back returns focus to it.
+     * row, which takes focus once it is drawn. While the focused row is scrolled out, the grid holds the focus, and
+     * scrolling it back returns the focus to it.
      */
     private setRowScroller(): void {
         const viewport = this.viewport();
         this.#gridNavigationService.setRowScroller({
+            indexOfGroup: groupKey =>
+                this.bodyRows().findIndex(row => row.type === "group" && row.groupKey === groupKey),
             indexOfRow: rowUid => this.bodyRows().findIndex(row => row.type === "data" && row.row.uid === rowUid),
             isNavigableRow: index => this.bodyRows()[index] != null,
             rowCount: () => this.bodyRows().length,

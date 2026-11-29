@@ -359,9 +359,53 @@ async function main(): Promise<void> {
             }));
         });
         expect(violations).toEqual([]);
+
+        // A virtual grid whose focused row the wheel scrolls out holds the focus itself: Chromium blurs the cell as the
+        // list removes it, which would drop the focus on the page. The keys go on from the row.
+        const virtualPage = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+        await virtualPage.route("https://**", route => route.abort());
+        virtualPage.on("pageerror", error => errors.push(error.message));
+        await virtualPage.goto(
+            `http://127.0.0.1:${(server.address() as AddressInfo).port}/browser-test/grid-virtual-performance`,
+            { waitUntil: "networkidle" }
+        );
+        const virtualGrid = virtualPage.getByRole("grid", { name: "Files", exact: true });
+        const firstCell = virtualPage.locator("tbody tr[monaGridRow]").first().locator("td").first();
+        await expect(firstCell).toContainText("File 000000.txt");
+        await firstCell.click();
+        await expect(firstCell).toBeFocused();
+        await virtualPage.locator("cdk-virtual-scroll-viewport").hover();
+        await virtualPage.mouse.wheel(0, 28 * 400);
+        await expect(virtualGrid).toBeFocused();
+        await expect(virtualGrid).toHaveAttribute("tabindex", "0");
+        await expect(virtualPage.locator("tbody [tabindex='0']")).toHaveCount(0);
+        await virtualPage.addScriptTag({ content: readFileSync(require.resolve("axe-core/axe.min.js"), "utf8") });
+        const heldViolations = await virtualPage.evaluate(async () => {
+            const axe = (window as Window & { axe: typeof import("axe-core") }).axe;
+            return (
+                await axe.run("main", { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] } })
+            ).violations.map(v => v.id);
+        });
+        expect(heldViolations).toEqual([]);
+        await virtualPage.keyboard.press("ArrowDown");
+        await expect(virtualPage.locator("td:focus")).toContainText("File 000001.txt");
+        await expect(virtualGrid).not.toHaveAttribute("tabindex");
+        // Scrolled out and back, the row takes the focus back.
+        await virtualPage.mouse.wheel(0, 28 * 400);
+        await expect(virtualGrid).toBeFocused();
+        // Tab leaves the grid, where Chromium would stop on the scroller with no cell in the Tab order, and Shift+Tab
+        // comes back to it.
+        await virtualPage.keyboard.press("Tab");
+        expect(await virtualGrid.evaluate(grid => grid.contains(document.activeElement))).toBe(false);
+        await virtualPage.keyboard.press("Shift+Tab");
+        await expect(virtualGrid).toBeFocused();
+        await virtualPage.mouse.wheel(0, -28 * 400);
+        await expect(virtualPage.locator("td:focus")).toContainText("File 000001.txt");
+        await virtualPage.close();
+
         expect(errors).toEqual([]);
         console.log(
-            "Grid browser checks passed: server interactions, natural sizing, RTL/locked cells, editing, fixed virtual geometry, fitView refits, drag and keyboard row moves, and accessibility."
+            "Grid browser checks passed: server interactions, natural sizing, RTL/locked cells, editing, fixed virtual geometry, fitView refits, drag and keyboard row moves, a virtual grid holding the focus for a row scrolled out, and accessibility."
         );
     } finally {
         await browser.close();

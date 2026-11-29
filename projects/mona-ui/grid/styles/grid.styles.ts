@@ -9,6 +9,8 @@ const gridVirtualRowHeightClass =
 /**
  * The grid. While it's a `monaDropTarget` a drag is over, its frame is drawn over its contents, above the header, the
  * rows and the resize handles (`z-10`), which would hide a frame drawn under them; in contrast themes, an outline.
+ * The element with the grid's role (`data-grid`) shows its focus the same way, as a ring the rows would hide: it has
+ * the focus while a virtual list has scrolled out the focused row.
  */
 export const gridBaseThemeVariants = cva(
     `
@@ -18,6 +20,11 @@ export const gridBaseThemeVariants = cva(
         bg-surface border border-border
         after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-[inherit]
         after:content-[''] after:forced-color-adjust-none
+        has-[>[data-grid]:focus-visible]:after:inset-ring-2
+        has-[>[data-grid]:focus-visible]:after:inset-ring-focus-indicator
+        forced-colors:has-[>[data-grid]:focus-visible]:after:outline-2
+        forced-colors:has-[>[data-grid]:focus-visible]:after:-outline-offset-2
+        forced-colors:has-[>[data-grid]:focus-visible]:after:outline-[CanvasText]
         data-drop-target:after:inset-ring-2 data-drop-target:after:inset-ring-(--color-selected-border)
         forced-colors:data-drop-target:after:outline-2 forced-colors:data-drop-target:after:-outline-offset-2
         forced-colors:data-drop-target:after:outline-[Highlight]

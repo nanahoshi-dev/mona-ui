@@ -1,4 +1,5 @@
 import { TestBed } from "@angular/core/testing";
+import type { Mock } from "vitest";
 
 import { GridNavigationService, NavigationData } from "./grid-navigation.service";
 
@@ -587,6 +588,7 @@ describe("GridNavigationService", () => {
         it("scrolls to a row that isn't drawn and focuses it once it registers", async () => {
             const scrollToRow = vi.fn();
             service.setRowScroller({
+                indexOfGroup: () => -1,
                 indexOfRow: () => -1,
                 isNavigableRow: () => true,
                 rowCount: () => 1000,
@@ -609,6 +611,7 @@ describe("GridNavigationService", () => {
         it("moves by index past rows that aren't drawn, skipping rows that can't take focus", () => {
             const scrollToRow = vi.fn();
             service.setRowScroller({
+                indexOfGroup: () => -1,
                 indexOfRow: () => -1,
                 isNavigableRow: index => index !== 1,
                 rowCount: () => 10,
@@ -639,6 +642,235 @@ describe("GridNavigationService", () => {
             service.registerCell(redrawn);
             await Promise.resolve();
             expect(document.activeElement).toBe(redrawn.element);
+        });
+    });
+
+    describe("holding the focus for a row scrolled out", () => {
+        let grid: HTMLDivElement;
+        let rows: string[];
+        let scroller: HTMLDivElement;
+        let scrollToRow: Mock<(rowIndex: number) => void>;
+
+        /** A cell that takes the focus for real, as the cells the browser focuses. */
+        function createFocusableData(rowIndex: number): NavigationData {
+            const data = createData({ rowIndex, colIndex: 0, rowUid: `row-${rowIndex}`, columnId: "name" });
+            data.element.focus = HTMLElement.prototype.focus;
+            data.element.tabIndex = -1;
+            return data;
+        }
+
+        /** Focuses a cell, as a click or a key does. */
+        function focusCell(data: NavigationData): string {
+            const key = service.registerCell(data);
+            data.element.focus();
+            service.setLastFocusedCellKey(key);
+            return key;
+        }
+
+        /** Scrolls a cell's row out as Chromium does: it blurs the cell as it removes it, and the page has the focus. */
+        function scrollOut(data: NavigationData, key: string): void {
+            data.element.blur();
+            service.notifyCellBlur(key);
+            data.element.remove();
+        }
+
+        function press(target: HTMLElement, key: string): KeyboardEvent {
+            const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key });
+            target.dispatchEvent(event);
+            return event;
+        }
+
+        beforeEach(() => {
+            grid = document.createElement("div");
+            grid.setAttribute("role", "grid");
+            grid.addEventListener("keydown", event => service.handleHeldKeydown(event));
+            scroller = document.createElement("div");
+            grid.appendChild(scroller);
+            document.body.appendChild(grid);
+            connectedElements.push(grid);
+            rows = Array.from({ length: 100 }, (_, index) => `row-${index}`);
+            scrollToRow = vi.fn<(rowIndex: number) => void>();
+            service.setViewport({
+                gridElement: () => grid,
+                scrollElement: () => scroller,
+                stickyInset: () => ({ end: 0, start: 0 })
+            });
+            service.setRowScroller({
+                indexOfGroup: () => -1,
+                indexOfRow: rowUid => rows.indexOf(rowUid),
+                isNavigableRow: () => true,
+                rowCount: () => rows.length,
+                scrollToRow
+            });
+        });
+
+        it("gives the focus and the Tab stop to the grid when the focused cell's row scrolls out", async () => {
+            const focused = createFocusableData(40);
+            const key = focusCell(focused);
+            scrollOut(focused, key);
+            // The rows drawn for the scroll register before the browser's blur is followed up.
+            const drawn = service.registerCell(createFocusableData(60));
+            await Promise.resolve();
+
+            expect(document.activeElement).toBe(grid);
+            expect(grid.getAttribute("tabindex")).toBe("0");
+            expect(service.holdsFocus()).toBe(true);
+            expect(service.isFocused(drawn)).toBe(false);
+        });
+
+        it("holds the focus too where removing the cell doesn't blur it, before the rows drawn take the Tab stop", () => {
+            const focused = createFocusableData(40);
+            focusCell(focused);
+            focused.element.remove();
+            const drawn = service.registerCell(createFocusableData(60));
+
+            expect(document.activeElement).toBe(grid);
+            expect(service.isFocused(drawn)).toBe(false);
+        });
+
+        it("gives the focus back to the cell when its row is drawn again, and the grid its Tab stop", async () => {
+            const focused = createFocusableData(40);
+            scrollOut(focused, focusCell(focused));
+            await Promise.resolve();
+
+            const redrawn = createFocusableData(40);
+            const key = service.registerCell(redrawn);
+            await Promise.resolve();
+
+            expect(document.activeElement).toBe(redrawn.element);
+            expect(service.isFocused(key)).toBe(true);
+            expect(grid.hasAttribute("tabindex")).toBe(false);
+            expect(service.holdsFocus()).toBe(false);
+        });
+
+        it("brings the row back for a key the cell acts on, and presses it there", async () => {
+            const focused = createFocusableData(40);
+            scrollOut(focused, focusCell(focused));
+            await Promise.resolve();
+
+            const down = press(grid, "ArrowDown");
+            const space = press(grid, " ");
+            expect(down.defaultPrevented).toBe(true);
+            expect(space.defaultPrevented).toBe(true);
+            expect(scrollToRow).toHaveBeenCalledTimes(1);
+            expect(scrollToRow).toHaveBeenCalledWith(40);
+
+            const redrawn = createFocusableData(40);
+            const pressed: string[] = [];
+            redrawn.element.addEventListener("keydown", event => pressed.push(event.key));
+            service.registerCell(redrawn);
+            await Promise.resolve();
+
+            expect(document.activeElement).toBe(redrawn.element);
+            expect(pressed).toEqual(["ArrowDown", " "]);
+        });
+
+        it("gives the keys to the nearest cell drawn when the row has gone meanwhile", async () => {
+            const focused = createFocusableData(40);
+            scrollOut(focused, focusCell(focused));
+            const drawn = createFocusableData(60);
+            service.registerCell(drawn);
+            await Promise.resolve();
+            rows = rows.filter(row => row !== "row-40");
+
+            const pressed: string[] = [];
+            drawn.element.addEventListener("keydown", event => pressed.push(event.key));
+            press(grid, "Enter");
+
+            expect(document.activeElement).toBe(drawn.element);
+            expect(pressed).toEqual(["Enter"]);
+        });
+
+        it("lets other keys, such as letters, go on from the grid", async () => {
+            const focused = createFocusableData(40);
+            scrollOut(focused, focusCell(focused));
+            await Promise.resolve();
+
+            const letter = press(grid, "a");
+            expect(letter.defaultPrevented).toBe(false);
+            expect(scrollToRow).not.toHaveBeenCalled();
+            expect(document.activeElement).toBe(grid);
+        });
+
+        it("keeps the Tab stop while the focus is away, and gives it to the cell, not the focus, when its row is back", async () => {
+            const focused = createFocusableData(40);
+            scrollOut(focused, focusCell(focused));
+            await Promise.resolve();
+            const outside = document.createElement("button");
+            document.body.appendChild(outside);
+            connectedElements.push(outside);
+            outside.focus();
+            service.restoreLostFocus();
+            expect(grid.getAttribute("tabindex")).toBe("0");
+
+            const redrawn = createFocusableData(40);
+            const key = service.registerCell(redrawn);
+            await Promise.resolve();
+
+            expect(document.activeElement).toBe(outside);
+            expect(service.isFocused(key)).toBe(true);
+            expect(grid.hasAttribute("tabindex")).toBe(false);
+        });
+
+        it("keeps the focus where a press on the body's empty space would drop it", async () => {
+            const focused = createFocusableData(40);
+            scrollOut(focused, focusCell(focused));
+            await Promise.resolve();
+            const empty = document.createElement("div");
+            grid.appendChild(empty);
+
+            const mousedown = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+            empty.addEventListener("mousedown", event => service.keepFocusOnPress(event));
+            empty.dispatchEvent(mousedown);
+
+            expect(mousedown.defaultPrevented).toBe(true);
+            expect(document.activeElement).toBe(grid);
+        });
+
+        it("lets Tab leave the grid past the scroller, which is out of the Tab order only while the browser moves the focus", async () => {
+            const focused = createFocusableData(40);
+            scrollOut(focused, focusCell(focused));
+            await Promise.resolve();
+
+            const tab = press(grid, "Tab");
+            expect(tab.defaultPrevented).toBe(false);
+            expect(scroller.getAttribute("tabindex")).toBe("-1");
+
+            await new Promise(resolve => setTimeout(resolve));
+            expect(scroller.hasAttribute("tabindex")).toBe(false);
+        });
+
+        it("gives the focus to the grid when Shift+Tab back into it stops on the scroller", async () => {
+            const focused = createFocusableData(40);
+            scrollOut(focused, focusCell(focused));
+            await Promise.resolve();
+            const outside = document.createElement("button");
+            document.body.appendChild(outside);
+            connectedElements.push(outside);
+            outside.focus();
+
+            service.notifyFocusIn(scroller);
+
+            expect(document.activeElement).toBe(grid);
+            expect(service.holdsFocus()).toBe(true);
+        });
+
+        it("doesn't hold the focus for a row gone from the data, or a cell that lost the focus to the page", async () => {
+            const deleted = createFocusableData(40);
+            const deletedKey = focusCell(deleted);
+            rows = rows.filter(row => row !== "row-40");
+            scrollOut(deleted, deletedKey);
+            await Promise.resolve();
+            expect(document.activeElement).toBe(document.body);
+            expect(grid.hasAttribute("tabindex")).toBe(false);
+
+            const kept = createFocusableData(41);
+            const keptKey = focusCell(kept);
+            kept.element.blur();
+            service.notifyCellBlur(keptKey);
+            await Promise.resolve();
+            expect(document.activeElement).toBe(document.body);
+            expect(service.holdsFocus()).toBe(false);
         });
     });
 });

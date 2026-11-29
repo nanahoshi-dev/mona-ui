@@ -54,7 +54,8 @@ export class GridTypeaheadService {
 
     /**
      * Takes a key pressed in the grid before the cell's own handling: a key that types something, on a body cell
-     * itself rather than a control inside it, feeds the search. While a search is under way, a space is part of it.
+     * itself rather than a control inside it, feeds the search. So does one on the grid itself while it holds the
+     * focus for a row scrolled out, which the search goes on from. While a search is under way, a space is part of it.
      * Keys that move the focus end the search. Returns whether the key was typed.
      */
     public handleKeydown(event: KeyboardEvent): boolean {
@@ -68,21 +69,15 @@ export class GridTypeaheadService {
         if (!isTypeaheadKey(event.key, event) || (event.key === " " && Date.now() >= this.#typingUntil)) {
             return false;
         }
-        const cell = this.#gridNavigationService.getCellAt(event.target as Element | null);
-        if (
-            cell == null ||
-            cell.element !== event.target ||
-            cell.section !== "body" ||
-            cell.cellKind === "detail" ||
-            this.#gridService.isInEditMode()
-        ) {
+        const rowIndex = this.#typedRowIndex(event);
+        if (rowIndex == null || this.#gridService.isInEditMode()) {
             return false;
         }
         event.preventDefault();
         const pending = this.#pending;
         this.#pending = null;
-        this.#focusedRowIndex = cell.rowIndex;
-        this.#rowIndex = pending?.from === cell.rowIndex ? pending.to : cell.rowIndex;
+        this.#focusedRowIndex = rowIndex;
+        this.#rowIndex = pending?.from === rowIndex ? pending.to : rowIndex;
         this.#typingUntil = Date.now() + TYPEAHEAD_RESET_DELAY;
         this.#key$.next(event.key);
         return true;
@@ -133,5 +128,20 @@ export class GridTypeaheadService {
             const value = data[field];
             return value == null ? "" : String(value);
         };
+    }
+
+    /**
+     * The body row a key is typed on: a body cell's own, or the row the grid holds the focus for while it's scrolled
+     * out. `null` for anything else, such as a header or a control inside a cell.
+     */
+    #typedRowIndex(event: KeyboardEvent): number | null {
+        const cell = this.#gridNavigationService.getCellAt(event.target as Element | null);
+        if (cell == null) {
+            return this.#gridNavigationService.heldRowIndex(event.target);
+        }
+        if (cell.element !== event.target || cell.section !== "body" || cell.cellKind === "detail") {
+            return null;
+        }
+        return cell.rowIndex;
     }
 }

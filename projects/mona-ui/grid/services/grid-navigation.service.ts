@@ -6,11 +6,52 @@ import { v4 } from "uuid";
 
 /** Rows per page when the body has no measurable height, as in a hidden grid. */
 const FALLBACK_PAGE_ROWS = 10;
+/** Keys that move between cells. */
+const MOVE_KEYS: ReadonlySet<string> = new Set([
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "ArrowUp",
+    "End",
+    "Home",
+    "PageDown",
+    "PageUp"
+]);
+
+/**
+ * Whether a cell would act on a key: one that moves, selects, activates or edits. The grid presses these on the cell
+ * it holds the focus for, once its row is back; other keys, such as letters, go on from the grid itself.
+ */
+function isCellKey(event: KeyboardEvent): boolean {
+    if (MOVE_KEYS.has(event.key) || event.key === "Enter" || event.key === "F2" || event.key === " ") {
+        return true;
+    }
+    return (event.ctrlKey || event.metaKey) && !event.altKey && event.code === "KeyA";
+}
+
+/** What a key press needs to be pressed again elsewhere. */
+function keyInit(event: KeyboardEvent): KeyboardEventInit {
+    return {
+        altKey: event.altKey,
+        bubbles: true,
+        cancelable: true,
+        code: event.code,
+        composed: true,
+        ctrlKey: event.ctrlKey,
+        key: event.key,
+        location: event.location,
+        metaKey: event.metaKey,
+        repeat: event.repeat,
+        shiftKey: event.shiftKey
+    };
+}
 
 @Injectable()
 export class GridNavigationService {
     readonly #cellElementDict = signal(ImmutableDictionary.create<string, NavigationData>());
     readonly #document = inject(DOCUMENT);
+    /** Whether the grid itself holds the focus and the Tab stop, for the cell in `#lostFocus`. */
+    readonly #focusHeld = signal(false);
     readonly #injector = inject(Injector);
     readonly #lastFocusedCellKey = signal<string | null>(null);
     readonly #lastFocusedCellSnapshot = signal<NavigationCellSnapshot | null>(null);
@@ -29,7 +70,12 @@ export class GridNavigationService {
     #cellHasFocus = false;
     /** Whether the Tab stop is the grid's own pick, which moves to a better cell as cells register. */
     #defaultTabStop = false;
-    /** The cell whose row was scrolled out while it had focus, with the element that had it. */
+    /** Keys pressed on the grid while it held the focus, to press on the cell once its row is back. */
+    #heldKeys: KeyboardEventInit[] = [];
+    /**
+     * The cell whose row a virtual list scrolled out while it had the focus, with the element that had it. The grid
+     * holds the focus for it until the row is drawn again, which takes it back.
+     */
     #lostFocus: { element: HTMLElement; snapshot: NavigationCellSnapshot } | null = null;
     /** Called with the cell a key moved to, once it has focus, which in a virtual list may be after a scroll. */
     #onArrive: ((cell: NavigationData) => void) | null = null;
@@ -181,9 +227,60 @@ export class GridNavigationService {
         return this.#getFocusedCell()?.value ?? null;
     }
 
+    /**
+     * A key pressed on the grid itself while it holds the focus for a cell whose row was scrolled out: one the cell
+     * would act on, such as an arrow, Space or Enter, brings the row back and is pressed on the cell, as if the focus
+     * had stayed there. Other keys go on from the grid as they are, and Tab leaves it.
+     */
+    public handleHeldKeydown(event: KeyboardEvent): void {
+        if (!this.holdsFocus() || event.target !== this.#gridElement() || event.defaultPrevented || event.isComposing) {
+            return;
+        }
+        if (event.key === "Tab" && !event.shiftKey) {
+            // Chromium makes the scroller a Tab stop while no cell in it is one, which would keep Tab in the grid. A
+            // tabindex would make it a child the grid's role doesn't allow, so it has one only until the browser has
+            // moved the focus.
+            const scroller = this.#viewport?.scrollElement();
+            if (scroller != null && !scroller.hasAttribute("tabindex")) {
+                scroller.tabIndex = -1;
+                setTimeout(() => scroller.removeAttribute("tabindex"));
+            }
+            return;
+        }
+        if (!isCellKey(event)) {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        this.#heldKeys.push(keyInit(event));
+        // Keys pressed while the row is on its way wait for it.
+        if (this.#heldKeys.length === 1 || this.#pendingFocus == null) {
+            this.#bringBackLostCell();
+        }
+    }
+
     /** Whether cells of body rows are registered: whether the body has drawn rows. */
     public hasBodyCells(): boolean {
         return this.#findFirstBodyCell() != null;
+    }
+
+    /**
+     * The index among the body rows of the row the grid holds the focus for, while a key's target is the grid itself;
+     * `null` when it isn't, or holds none.
+     */
+    public heldRowIndex(target: EventTarget | null): number | null {
+        const lost = this.#lostFocus;
+        if (lost == null || !this.holdsFocus() || target !== this.#gridElement()) {
+            return null;
+        }
+        const index = this.#indexOfRow(lost.snapshot);
+        return index >= 0 ? index : null;
+    }
+
+    /** Whether the grid itself has the focus, which it holds for a cell whose row a virtual list scrolled out. */
+    public holdsFocus(): boolean {
+        const grid = this.#gridElement();
+        return this.#focusHeld() && grid != null && this.#document.activeElement === grid;
     }
 
     public isFocused(cellKey: string): boolean {
@@ -195,7 +292,8 @@ export class GridNavigationService {
      * keeps the focus in the grid, where the browser would drop it on the page: on the cell that has it, or, from
      * outside the grid, on the grid's current cell. A context menu opened by a right-click there gives the focus back
      * to that cell. Presses on a row, and on a scrollbar, are left alone, and so is a control inside a cell that has
-     * the focus, such as an editor, which ends its edit as it loses the focus.
+     * the focus, such as an editor, which ends its edit as it loses the focus. The grid holding the focus for a cell
+     * scrolled out keeps it.
      */
     public keepFocusOnPress(event: MouseEvent): void {
         const target = event.target;
@@ -203,6 +301,10 @@ export class GridNavigationService {
             return;
         }
         if (target.closest("tr") != null || this.#onScrollbar(event, target)) {
+            return;
+        }
+        if (this.holdsFocus()) {
+            event.preventDefault();
             return;
         }
         const active = this.#document.activeElement;
@@ -230,9 +332,42 @@ export class GridNavigationService {
         }
     }
 
-    /** Records that focus left the cell itself, for a control inside it or outside the grid. */
-    public notifyCellBlur(): void {
+    /**
+     * Records that focus left the cell itself, for a control inside it or outside the grid. Browsers also blur a cell
+     * as it leaves the page, as when a virtual list scrolls its row out: once it has, the grid holds the focus for it.
+     */
+    public notifyCellBlur(cellKey: string | null = null): void {
+        const hadFocus = this.#cellHasFocus;
         this.#cellHasFocus = false;
+        const data = cellKey == null ? null : this.#cellElementDict().get(cellKey);
+        if (!hadFocus || cellKey == null || data == null || cellKey !== this.#lastFocusedCellKey()) {
+            return;
+        }
+        queueMicrotask(() => {
+            // A cell still in the page, and still that row's, lost the focus to something else.
+            if (data.element.isConnected && this.#cellElementDict().get(cellKey)?.element === data.element) {
+                return;
+            }
+            this.#holdFocusFor(data);
+        });
+    }
+
+    /**
+     * Records that the focus went to an element in the grid: one other than the grid itself, such as a control in a
+     * cell, ends the grid's hold on the focus. Shift+Tab back into the grid stops on the scroller, a Tab stop of
+     * Chromium's while no cell in it is one, and the grid takes the focus from it.
+     */
+    public notifyFocusIn(target: EventTarget | null): void {
+        const grid = this.#gridElement();
+        if (!this.#focusHeld() || target === grid) {
+            return;
+        }
+        const scroller = this.#viewport?.scrollElement() ?? null;
+        if (grid != null && scroller != null && target === scroller) {
+            grid.focus({ preventScroll: true });
+            return;
+        }
+        this.#releaseFocus();
     }
 
     /**
@@ -275,30 +410,32 @@ export class GridNavigationService {
     }
 
     /**
-     * Brings focus back to the cell that had it when its row was scrolled out of a virtual grid, once
-     * the row is drawn again and focus hasn't gone anywhere else.
+     * Brings focus back to the cell that had it when its row was scrolled out of a virtual grid, once the row is
+     * drawn again, unless the focus went elsewhere meanwhile: the cell then takes back only the Tab stop.
      */
     public restoreLostFocus(): void {
         if (this.#lostFocus == null) {
             // A virtual list detaches the views it scrolls out, so a focused cell can leave the document.
-            const key = this.#lastFocusedCellKey();
-            const focused = key == null ? null : this.#cellElementDict().get(key);
-            if (focused != null && !focused.element.isConnected && this.#cellHasFocus && this.#focusIsLost(null)) {
-                this.#lostFocus = { element: focused.element, snapshot: this.#createSnapshot(focused) };
-            }
+            this.#holdFocusIfFocusedCellLeft();
             return;
         }
         const lostFocus = this.#lostFocus;
+        const cell = this.#cells().firstOrDefault(e => this.#sameIdentity(e.value, lostFocus.snapshot));
         if (!this.#focusIsLost(lostFocus.element)) {
-            this.#lostFocus = null;
+            // The grid keeps the Tab stop while the focus is away, until the row is back.
+            if (!this.#focusHeld()) {
+                this.#lostFocus = null;
+            } else if (cell != null) {
+                this.#releaseFocus();
+                this.#setFocusedCell(cell.key, cell.value);
+            }
             return;
         }
-        const cell = this.#cells().firstOrDefault(e => this.#sameIdentity(e.value, lostFocus.snapshot));
         if (cell == null) {
             return;
         }
-        this.#lostFocus = null;
         cell.value.element.focus({ preventScroll: true });
+        this.#releaseFocus();
         this.#setFocusedCell(cell.key, cell.value);
     }
 
@@ -310,7 +447,7 @@ export class GridNavigationService {
                 this.#bodyEmptied = null;
             }
             this.#cellHasFocus = true;
-            this.#lostFocus = null;
+            this.#releaseFocus();
             this.#setFocusedCell(key, data);
         }
     }
@@ -337,11 +474,14 @@ export class GridNavigationService {
      */
     public startAtFirstRow(focus: boolean): void {
         this.#bodyEmptied = null;
-        this.#lostFocus = null;
         this.#pendingFocus = null;
+        // The grid keeps the focus it held until the first row, which a virtual list may draw later, takes it.
+        this.#lostFocus = null;
+        this.#focusHeld.set(false);
         if (focus && this.#navigateToBodyEdge("first")) {
             return;
         }
+        this.#dropGridTabStop();
         const first = this.#findFirstBodyCell();
         if (first == null) {
             return;
@@ -361,9 +501,13 @@ export class GridNavigationService {
             return;
         }
 
-        // A virtual list reuses the element for another row: remember the cell to bring focus back to it.
-        if (this.#cellHasFocus && this.#focusIsLost(data.element)) {
+        // A virtual list reuses the element for another row: remember the cell to bring focus back to it, and hold the
+        // focus for it meanwhile.
+        if (this.#cellHasFocus && this.#focusIsLost(data.element) && !this.#holdFocusFor(data)) {
             this.#lostFocus = { element: data.element, snapshot: this.#createSnapshot(data) };
+        }
+        if (this.#focusHeld()) {
+            return;
         }
         const fallback = this.#findFallbackCell(this.#createSnapshot(data));
         if (fallback) {
@@ -389,6 +533,34 @@ export class GridNavigationService {
             return;
         }
         this.#bodyCellsWaiter = callback;
+    }
+
+    /**
+     * Brings back the row of the cell the grid holds the focus for, which takes the focus, and the keys held for it.
+     * A row gone since gives them to the nearest cell drawn.
+     */
+    #bringBackLostCell(): void {
+        const lost = this.#lostFocus;
+        if (lost == null) {
+            this.#heldKeys = [];
+            return;
+        }
+        this.#pendingFocus = null;
+        this.#onArrive = () => this.#pressHeldKeys();
+        try {
+            const index = this.#indexOfRow(lost.snapshot);
+            if (index >= 0 && this.#focusRow(index, lost.snapshot.colIndex)) {
+                return;
+            }
+            const fallback = this.#findFallbackCell(lost.snapshot);
+            if (fallback != null) {
+                this.#focusCell(fallback.key, fallback.value);
+                return;
+            }
+            this.#heldKeys = [];
+        } finally {
+            this.#onArrive = null;
+        }
     }
 
     /** Registered cells that are in the document; a virtual list keeps detached views registered. */
@@ -427,9 +599,26 @@ export class GridNavigationService {
         };
     }
 
+    /** Gives up the Tab stop the grid took to hold the focus, once a cell has the focus or the Tab stop again. */
+    #dropGridTabStop(): void {
+        const grid = this.#gridElement();
+        if (grid != null && !this.#focusHeld() && this.#document.activeElement !== grid) {
+            grid.removeAttribute("tabindex");
+        }
+    }
+
     #ensureFocusedCell(): void {
+        // The grid has the Tab stop while it holds the focus, and the cell takes it back with its row.
+        if (this.#focusHeld()) {
+            return;
+        }
         const current = this.#getFocusedCell();
         if (current && !this.#defaultTabStop) {
+            return;
+        }
+        // The rows drawn for a scroll register before the list says it scrolled: catch a focused cell that left now,
+        // before the Tab stop moves on to one of them.
+        if (current == null && this.#holdFocusIfFocusedCellLeft()) {
             return;
         }
         // Until the user picks a cell, the Tab stop follows the best default: header cells register before the body.
@@ -572,14 +761,18 @@ export class GridNavigationService {
         this.#revealFromPinnedColumns(element);
     }
 
-    /** Whether focus is nowhere, or still on an element that a virtual list gave to another row. */
+    /**
+     * Whether focus is nowhere, still on an element that a virtual list gave to another row, or on the grid, which
+     * holds it for a cell scrolled out.
+     */
     #focusIsLost(previousElement: HTMLElement | null): boolean {
         const activeElement = this.#document.activeElement;
         return (
             activeElement == null ||
             activeElement === this.#document.body ||
             !activeElement.isConnected ||
-            activeElement === previousElement
+            activeElement === previousElement ||
+            (this.#focusHeld() && activeElement === this.#gridElement())
         );
     }
 
@@ -620,6 +813,61 @@ export class GridNavigationService {
         const lastNonGroupCellKey = this.#lastNonGroupCellKey();
         const lastNonGroupCellData = lastNonGroupCellKey ? this.#cellElementDict().get(lastNonGroupCellKey) : null;
         return lastNonGroupCellData?.colIndex ?? 0;
+    }
+
+    /** The element with the grid's role, which holds the focus for a cell scrolled out. */
+    #gridElement(): HTMLElement | null {
+        return this.#viewport?.gridElement() ?? null;
+    }
+
+    /**
+     * Holds the focus in the grid for a cell a virtual list scrolled out while it had the focus: its row is still in
+     * the data, but the cell has left the page, or shows another row. The grid itself takes the focus and the Tab stop,
+     * so keys still reach it and Tab goes on from it, until the row is drawn again. Returns whether it holds it.
+     */
+    #holdFocusFor(data: NavigationData): boolean {
+        const grid = this.#gridElement();
+        const snapshot = this.#createSnapshot(data);
+        if (grid == null || this.#focusHeld() || !this.#focusIsLost(data.element) || this.#indexOfRow(snapshot) < 0) {
+            return false;
+        }
+        this.#lostFocus = { element: data.element, snapshot };
+        this.#lastFocusedCellKey.set(null);
+        this.#lastFocusedCellSnapshot.set(snapshot);
+        this.#defaultTabStop = false;
+        this.#focusHeld.set(true);
+        grid.tabIndex = 0;
+        grid.focus({ preventScroll: true });
+        return true;
+    }
+
+    /**
+     * Holds the focus in the grid when the focused cell has left the page without the browser saying so, as a cell a
+     * virtual list detaches does where removal doesn't blur. Returns whether it holds it.
+     */
+    #holdFocusIfFocusedCellLeft(): boolean {
+        const key = this.#lastFocusedCellKey();
+        const focused = key == null ? null : this.#cellElementDict().get(key);
+        if (focused == null || focused.element.isConnected || !this.#cellHasFocus || !this.#focusIsLost(null)) {
+            return false;
+        }
+        if (this.#holdFocusFor(focused)) {
+            return true;
+        }
+        this.#lostFocus ??= { element: focused.element, snapshot: this.#createSnapshot(focused) };
+        return false;
+    }
+
+    /** Where a cell's row is among a virtual list's body rows, drawn or not: -1 when it's gone, or there's no list. */
+    #indexOfRow(snapshot: NavigationCellSnapshot): number {
+        const scroller = this.#rowScroller;
+        if (scroller == null || snapshot.section !== "body") {
+            return -1;
+        }
+        if (snapshot.rowUid != null) {
+            return scroller.indexOfRow(snapshot.rowUid);
+        }
+        return snapshot.groupHeader && snapshot.groupKey != null ? scroller.indexOfGroup(snapshot.groupKey) : -1;
     }
 
     /** Whether a header row is a row of column group titles, which sits above the column headers. */
@@ -874,6 +1122,21 @@ export class GridNavigationService {
         );
     }
 
+    /** Presses the keys held while the grid had the focus on the cell that has it now, in the order they came. */
+    #pressHeldKeys(): void {
+        const keys = this.#heldKeys;
+        this.#heldKeys = [];
+        for (const init of keys) {
+            const active = this.#document.activeElement;
+            const cell = this.#cells().firstOrDefault(e => e.value.element === active);
+            // A key that took the focus to a row still being scrolled to leaves nowhere for the rest.
+            if (cell == null) {
+                return;
+            }
+            cell.value.element.dispatchEvent(new KeyboardEvent("keydown", init));
+        }
+    }
+
     /** The registered body row closest to an index without passing it, or the last one in that direction. */
     #registeredRowNear(rowIndex: number, direction: "down" | "up"): number | null {
         const rows = this.#cells()
@@ -889,6 +1152,13 @@ export class GridNavigationService {
             return rows.filter(index => index <= rowIndex).at(-1) ?? rows[0];
         }
         return rows.find(index => index >= rowIndex) ?? rows[rows.length - 1];
+    }
+
+    /** Ends the grid's hold on the focus: a cell has the focus, or the focus went elsewhere and a cell the Tab stop. */
+    #releaseFocus(): void {
+        this.#lostFocus = null;
+        this.#focusHeld.set(false);
+        this.#dropGridTabStop();
     }
 
     /** Scrolls a cell out from under the pinned columns, which a plain scrollIntoView doesn't account for. */
@@ -1042,6 +1312,8 @@ export type GridNavigationSection = "add" | "body" | "filter" | "footer" | "head
 
 /** Lets the navigation reach rows of a virtual list that aren't drawn. */
 export interface GridNavigationRowScroller {
+    /** The index of the group row with a group key, drawn or not; -1 when no row has it. */
+    indexOfGroup(groupKey: string): number;
     /** The index of the data row with a uid, drawn or not; -1 when no row has it. */
     indexOfRow(rowUid: string): number;
     /** Whether a row can take focus; group footers can't. */
@@ -1052,6 +1324,8 @@ export interface GridNavigationRowScroller {
 }
 
 export interface GridNavigationViewport {
+    /** The element with the grid's role, which holds the focus while a virtual list has scrolled out the cell's row. */
+    gridElement(): HTMLElement | null;
     /** The element that scrolls the body. */
     scrollElement(): HTMLElement | null;
     /** The widths of the columns pinned to the start and to the end. */
