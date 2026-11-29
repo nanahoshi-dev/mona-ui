@@ -386,6 +386,14 @@ export class TileViewComponent<T = unknown> implements TileViewVariantInputs {
     public readonly tileHeight = input<number>(112);
 
     /**
+     * @description With `tileDraggable`, lets the secondary button drag tiles too, as the right button drags in a file
+     * explorer, whose drop asks what to do. Such a drag's `button` is `"secondary"`, it takes the tiles the main button
+     * would, and the context menu its release would open is swallowed.
+     * @default false
+     */
+    public readonly tileSecondaryDrag = input(false, { transform: booleanAttribute });
+
+    /**
      * @description Width of every tile, in pixels.
      * @default 112
      */
@@ -583,7 +591,7 @@ export class TileViewComponent<T = unknown> implements TileViewVariantInputs {
         if (!this.tileDraggable()) {
             return;
         }
-        this.#dragDrop.arm(event, move => {
+        this.#dragDrop.arm(event, this.tileSecondaryDrag(), move => {
             const items = this.dragItems(index);
             const start = new DragStartEvent(items, move);
             this.tileDragStart.emit(start);

@@ -12,6 +12,7 @@ import {
     untracked
 } from "@angular/core";
 import { DragPreviewComponent } from "../components/drag-preview/drag-preview.component";
+import type { DragButton } from "../models/DragButton";
 import type { DragInfo } from "../models/DragInfo";
 import type { DragPoint } from "../models/DragPoint";
 import type { DragPreviewContext } from "../models/DragPreviewContext";
@@ -44,6 +45,8 @@ interface Keys {
 }
 
 interface Session {
+    /** The button the drag is made with. */
+    readonly button: DragButton;
     readonly data: unknown;
     readonly end: (effect: DropEffect) => void;
     /** The preview that follows the pointer, or null for a drag from outside the page, whose app shows its own. */
@@ -51,6 +54,9 @@ interface Session {
 }
 
 const NO_KEYS: Keys = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
+
+/** The bit of a pointer event's `buttons` that each button sets while it is held. */
+const BUTTON_BITS: Readonly<Record<DragButton, number>> = { main: 1, secondary: 2 };
 
 function keysOf(event: KeyboardEvent | PointerEvent): Keys {
     return { altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey };
@@ -86,8 +92,9 @@ function scrollStep(fromStart: number, toEnd: number): number {
 
 /**
  * Runs the drags over the page's drop targets, one at a time. `monaDraggable`, grid rows and tiles start them with the
- * pointer, and `startExternal` starts one that comes from outside the page, such as files dragged from another app.
- * A drag finds the target under it, scrolls what it nears the edge of, and drops on the target where it ends.
+ * pointer's main button, or its secondary one where they allow it, and `startExternal` starts one that comes from
+ * outside the page, such as files dragged from another app. A drag finds the target under it, scrolls what it nears
+ * the edge of, and drops on the target where it ends.
  */
 @Injectable({ providedIn: "root" })
 export class DragDropService {
@@ -117,7 +124,7 @@ export class DragDropService {
     /** The drag in progress, or null. */
     public readonly drag = computed<DragInfo | null>(() => {
         const session = this.#session();
-        return session === null ? null : { data: session.data, ...this.#keys() };
+        return session === null ? null : { button: session.button, data: session.data, ...this.#keys() };
     });
 
     /** What a drop where the pointer is would do: `"none"` away from every target, or where the target refuses it. */
@@ -152,14 +159,17 @@ export class DragDropService {
     /**
      * @hidden
      * Arms a drag from a `pointerdown`: once the pointer moves far enough with the button held, `start` says what
-     * to drag, or null for nothing. Only the main button of a mouse or a pen arms one, and not in a text field.
+     * to drag, or null for nothing. The main button of a mouse or a pen arms one, and the secondary button too when
+     * `secondary` says so, but never in a text field.
      */
-    public arm(down: PointerEvent, start: (move: PointerEvent) => DragSourceStart | null): void {
+    public arm(down: PointerEvent, secondary: boolean, start: (move: PointerEvent) => DragSourceStart | null): void {
         const window = this.#document.defaultView;
+        const button: DragButton | null =
+            down.button === 0 ? "main" : down.button === 2 && secondary ? "secondary" : null;
         if (
             window === null ||
             this.#session() !== null ||
-            down.button !== 0 ||
+            button === null ||
             !down.isPrimary ||
             down.pointerType === "touch" ||
             (down.target instanceof Element && down.target.closest(FIELD_SELECTOR) !== null)
@@ -182,7 +192,7 @@ export class DragDropService {
                 if (move.pointerId !== down.pointerId) {
                     return;
                 }
-                if ((move.buttons & 1) === 0) {
+                if ((move.buttons & BUTTON_BITS[button]) === 0) {
                     disarm();
                     return;
                 }
@@ -194,7 +204,7 @@ export class DragDropService {
                 disarm();
                 const drag = start(move);
                 if (drag !== null) {
-                    this.begin(drag, move);
+                    this.begin(drag, move, button);
                 }
             },
             options
@@ -203,6 +213,10 @@ export class DragDropService {
         window.addEventListener("pointercancel", disarm, options);
         // An image or a link would start the browser's own drag, which takes the pointer away.
         window.addEventListener("dragstart", event => event.preventDefault(), options);
+        if (button === "secondary") {
+            // Where the system opens context menus as the button goes down, as macOS and Linux do, one opened: no drag.
+            window.addEventListener("contextmenu", disarm, options);
+        }
     }
 
     /** Ends the drag in progress, if any, without a drop. */
@@ -237,7 +251,7 @@ export class DragDropService {
         this.#disarm?.();
         this.finish(null);
         const window = this.#document.defaultView;
-        const session: Session = { data, end: (): void => undefined, preview: null };
+        const session: Session = { button: "main", data, end: (): void => undefined, preview: null };
         this.#keys.set(keysAt(point));
         this.#session.set(session);
         this.#stop = () => {
@@ -277,7 +291,7 @@ export class DragDropService {
         };
     }
 
-    private begin(start: DragSourceStart, move: PointerEvent): void {
+    private begin(start: DragSourceStart, move: PointerEvent, button: DragButton): void {
         const window = this.#document.defaultView;
         if (window === null) {
             return;
@@ -291,7 +305,7 @@ export class DragDropService {
         this.#document.body.appendChild(element);
 
         this.#keys.set(keysOf(move));
-        this.#session.set({ data: start.data, end: start.end ?? ((): void => undefined), preview });
+        this.#session.set({ button, data: start.data, end: start.end ?? ((): void => undefined), preview });
         this.#pointerId = move.pointerId;
         const root = this.#document.documentElement;
         root.classList.add(DRAGGING_ROOT_CLASSES);
@@ -329,8 +343,9 @@ export class DragDropService {
         this.#frame = window.requestAnimationFrame(() => this.onFrame());
     }
 
-    private eventFor(target: DropTargetRef, drag: DragInfo): DropTargetEvent {
-        return { drag, effect: target.effect(drag) ?? "none", target: target.value() };
+    /** What a target is told, with what a drop there would do, or does, and where the drag is. */
+    private eventFor(target: DropTargetRef, drag: DragInfo, effect = target.effect(drag) ?? "none"): DropTargetEvent {
+        return { drag, effect, target: target.value(), ...this.#pointer };
     }
 
     /** Ends the drag: dropped on `target`, or with no drop when it is null. Returns what the drop did. */
@@ -357,9 +372,9 @@ export class DragDropService {
         }
         this.setCursor("");
         if (target !== null && effect !== "none") {
-            target.drop({ drag, effect, target: target.value() });
+            target.drop(this.eventFor(target, drag, effect));
         } else if (current !== null) {
-            current.leave({ drag, effect: current.effect(drag) ?? "none", target: current.value() });
+            current.leave(this.eventFor(current, drag));
         }
         const dropped = target !== null ? effect : "none";
         session.end(dropped);
@@ -428,8 +443,9 @@ export class DragDropService {
         event.stopImmediatePropagation();
         if (event.type === "keydown" && event.key === "Escape") {
             event.preventDefault();
+            const button = untracked(this.#session)?.button ?? "main";
             this.finish(null);
-            this.suppressClickAfterRelease();
+            this.suppressClickAfterRelease(button);
             return;
         }
         this.setKeys(keysOf(event));
@@ -440,7 +456,8 @@ export class DragDropService {
             return;
         }
         // The button was let go where the page couldn't see it, such as outside the window.
-        if ((event.buttons & 1) === 0) {
+        const button = untracked(this.#session)?.button ?? "main";
+        if ((event.buttons & BUTTON_BITS[button]) === 0) {
             this.finish(null);
             return;
         }
@@ -455,7 +472,7 @@ export class DragDropService {
         }
         this.setKeys(keysOf(event));
         this.moveTo(event.clientX, event.clientY);
-        this.suppressClick();
+        this.suppressRelease(untracked(this.#session)?.button ?? "main");
         this.finish(this.#target());
     }
 
@@ -513,28 +530,8 @@ export class DragDropService {
         }
     }
 
-    /** The click that follows the `pointerup` ending a drag would select what the drag started on, so it's dropped. */
-    private suppressClick(): void {
-        const window = this.#document.defaultView;
-        if (window === null) {
-            return;
-        }
-        const listeners = new AbortController();
-        window.addEventListener(
-            "click",
-            event => {
-                event.preventDefault();
-                event.stopImmediatePropagation();
-                listeners.abort();
-            },
-            { capture: true, signal: listeners.signal }
-        );
-        // The click comes in the same task as the `pointerup`, or not at all.
-        window.setTimeout(() => listeners.abort());
-    }
-
-    /** After Escape, the button is still held: the click its release makes is dropped too. */
-    private suppressClickAfterRelease(): void {
+    /** After Escape, the button is still held: what its release makes is dropped too. */
+    private suppressClickAfterRelease(button: DragButton): void {
         const window = this.#document.defaultView;
         if (window === null) {
             return;
@@ -545,10 +542,33 @@ export class DragDropService {
             "pointerup",
             () => {
                 listeners.abort();
-                this.suppressClick();
+                this.suppressRelease(button);
             },
             options
         );
         window.addEventListener("pointercancel", () => listeners.abort(), options);
+    }
+
+    /**
+     * What follows the `pointerup` ending a drag is dropped: the main button's click would select what the drag started
+     * on, and the secondary button's context menu would open on where it ended, as Windows opens it on the release.
+     */
+    private suppressRelease(button: DragButton): void {
+        const window = this.#document.defaultView;
+        if (window === null) {
+            return;
+        }
+        const listeners = new AbortController();
+        window.addEventListener(
+            button === "main" ? "click" : "contextmenu",
+            event => {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                listeners.abort();
+            },
+            { capture: true, signal: listeners.signal }
+        );
+        // It comes in the same task as the `pointerup`, or not at all.
+        window.setTimeout(() => listeners.abort());
     }
 }

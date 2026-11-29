@@ -83,7 +83,7 @@ The default preview is a small chip by the pointer: a plus for a copy, an arrow 
 
 A drag starts once the pointer has moved 4 pixels either way with the main button held, as in Windows, so a click stays a click. It doesn't start from a text field, so text in one can still be selected. `dragStart` is emitted then, and calling `preventDefault()` on it drags nothing. While the drag lasts, nothing on the page is selected as text, and the browser's own drag of an image or a link doesn't start.
 
-Letting go over a target whose effect isn't `"none"` drops there: the target emits `dropTargetDrop`, and the draggable `dragEnd` with that effect. Letting go anywhere else, pressing Escape, or the window losing focus ends the drag without a drop: the target under the pointer emits `dropTargetLeave`, and `dragEnd` has the effect `"none"`. The click that follows the release is swallowed, so ending a drag on a button doesn't press it, and on a grid row or a tile doesn't change the selection.
+Letting go over a target whose effect isn't `"none"` drops there: the target emits `dropTargetDrop`, and the draggable `dragEnd` with that effect. A target's events say where the drag was, as `x` and `y` in CSS pixels from the viewport's top left, as a pointer event's `clientX` and `clientY` are: for a drop, where it was let go. Letting go anywhere else, pressing Escape, or the window losing focus ends the drag without a drop: the target under the pointer emits `dropTargetLeave`, and `dragEnd` has the effect `"none"`. The click that follows the release is swallowed, so ending a drag on a button doesn't press it, and on a grid row or a tile doesn't change the selection.
 
 ### Finding the target
 
@@ -99,7 +99,13 @@ Bringing the pointer within 32 pixels of the edge of an element that scrolls, su
 
 ### Mouse and pen
 
-Drags start from the main button of a mouse or a pen. Touch scrolls the page as usual, and starts no drag.
+Drags start from the main button of a mouse or a pen, and from the secondary button where the source allows it. Touch scrolls the page as usual, and starts no drag.
+
+### The secondary button
+
+In a file explorer, dragging with the right button drops by asking what to do: a menu at the drop offers Copy here, Move here and Create shortcuts here, with what a drop of the main button would do in bold. `secondaryDrag` on a `monaDraggable`, `rowSecondaryDrag` on a grid's `monaGridRowDragDrop` and `tileSecondaryDrag` on a tile view let the secondary button drag them too. Such a drag takes what the main button would, and its targets are found, framed and asked as for any other; `drag.button` is `"secondary"`, where it is `"main"` for the others and for drags from outside the page.
+
+Letting go drops as the main button does, with the effect the target gives: the app decides what to make of it, such as opening a popup menu where the drag was dropped with `openMenuAt(event.x, event.y)` (see [Popup Menu](/components/popup-menu#opening-it-from-code)). Windows opens the context menu as the secondary button goes up, so the one that its release would open is swallowed, after a drop, a release away from every target, and Escape; a right-click without a drag opens it as before. Where the system opens context menus as the button goes down, as macOS and Linux do, the menu opens and no drag starts.
 
 ### Drags from outside the page
 
@@ -126,6 +132,7 @@ The preview is hidden from screen readers, and the directives add no roles: drag
 - [x] Threshold, fields, keys, Escape, blur, scrolling and touch checked against services/drag-drop.service.ts and the specs in tests/drag-drop.spec.ts
 - [x] Drags from outside the page checked against DragDropService.startExternal, models/ExternalDrag.ts and models/DragPoint.ts, and the "from outside the page" specs
 - [x] Drags that leave the page checked against DragDropService.outsidePage, cancel and hitTest, and the "leaving the page" specs
+- [x] The secondary button checked against DragDropService.arm, suppressRelease and the "with the secondary button" specs, and the grid's and the tile view's drag specs; `x` and `y` against eventFor
 - [x] Preview context checked against models/DragPreviewContext.ts; DragPreviewTemplateDirective has a context guard
 - [x] Styling checked against styles/drag-drop.styles.ts and components/drag-preview/drag-preview.component.ts
 - [x] Exports checked against drag-drop/public-api.ts

@@ -46,11 +46,19 @@ export class DraggableDirective<D = unknown> {
     /** @description Emitted when a drag starts. Call `preventDefault()` to drag nothing. */
     public readonly dragStart = output<DragStartEvent<D>>();
 
+    /**
+     * @description Lets the secondary button drag the element too, as the right button drags in a file explorer,
+     * whose drop asks what to do. Such a drag's `button` is `"secondary"`, and the context menu its release would
+     * open is swallowed.
+     * @default false
+     */
+    public readonly secondaryDrag = input(false, { transform: booleanAttribute });
+
     protected onPointerDown(event: PointerEvent): void {
         if (this.dragDisabled()) {
             return;
         }
-        this.#dragDrop.arm(event, move => {
+        this.#dragDrop.arm(event, this.secondaryDrag(), move => {
             const data = this.data();
             const start = new DragStartEvent(data, move);
             this.dragStart.emit(start);

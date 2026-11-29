@@ -1,6 +1,7 @@
 import { Component, viewChild } from "@angular/core";
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { PopupService } from "@nanahoshi/mona-ui/popup";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { PopupMenuComponent, PopupMenuItemComponent } from "../public-api";
 import * as publicApi from "../public-api";
 
@@ -80,6 +81,25 @@ describe("popup menu public API", () => {
 
             expect(menus()).toHaveLength(1);
             expect(menus()[0].getAttribute("aria-labelledby")).toBe("menu-name");
+        });
+
+        it("opens at the point through openMenuAt(), and gives the focus back where it was when it closes", async () => {
+            const create = vi.spyOn(TestBed.inject(PopupService), "create");
+            onTestFinished(() => create.mockRestore());
+            const button = (fixture.nativeElement as HTMLElement).querySelector("button")!;
+            button.focus();
+            fixture.componentInstance.menu().openMenuAt(30, 20);
+            await settle();
+
+            expect(menus()).toHaveLength(1);
+            // Not against the target, as this menu opens without openAtPointer.
+            expect(create.mock.calls.map(([settings]) => settings.anchor)).toEqual([{ x: 30, y: 20 }]);
+
+            document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
+            await settle();
+
+            expect(menus()).toHaveLength(0);
+            expect(document.activeElement).toBe(button);
         });
     });
 });

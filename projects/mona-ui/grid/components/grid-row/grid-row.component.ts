@@ -175,7 +175,7 @@ export class GridRowComponent {
         ) {
             return;
         }
-        this.#dragDrop.arm(event, move => {
+        this.#dragDrop.arm(event, dragDrop.secondaryDrag(), move => {
             const items = this.gridService.handleRowDragStart(this.row());
             const start = new DragStartEvent(items, move);
             dragDrop.dragStart(start);

@@ -8,6 +8,7 @@ export * from "./directives/drop-target.directive";
 export * from "./directives/drop-target-host.directive";
 
 export { DragStartEvent } from "./models/DragStartEvent";
+export type * from "./models/DragButton";
 export type * from "./models/DragEndEvent";
 export type * from "./models/DragInfo";
 export type * from "./models/DragPoint";
