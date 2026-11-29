@@ -105,6 +105,16 @@ Set `trigger` to `"none"` when the target shouldn't open the menu by itself, and
 <button monaButton type="button" (click)="rowMenu.openMenu()">Show actions</button>
 ```
 
+`openMenuAt(x, y)` opens it at a point instead, in CSS pixels from the viewport's top left as a pointer event's `clientX` and `clientY` are, such as where a drag was dropped: a file explorer asks there whether to copy, move or link what was dragged with the secondary button. It opens as a right-click at that point would, on the element of the target there, which `contextElement` gives, or on the target itself for a point outside it. With a `filter`, it opens only on a matching element there. The `anchor` and the connection points are ignored, a menu that is open already closes first, and the focus goes back where it was when the menu closes.
+
+```typescript
+protected onDrop(event: DropTargetEvent<Folder>): void {
+    if (event.drag.button === "secondary") {
+        this.dropMenu().openMenuAt(event.x, event.y);
+    }
+}
+```
+
 ### Positioning against another element
 
 `anchor` positions the menu against a different element from the one that opens it. The connection points choose which corner of each attaches to the other.

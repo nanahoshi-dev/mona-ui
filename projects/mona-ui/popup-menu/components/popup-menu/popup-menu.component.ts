@@ -245,7 +245,7 @@ export class PopupMenuComponent implements PopupMenuVariantInput {
 
     /**
      * @description What opens the menu: a click on the target, a right-click on it, or `"none"` to open it only
-     * through `openMenu()`.
+     * from code, through `openMenu()` or `openMenuAt()`.
      */
     public readonly trigger = input<PopupMenuTrigger>("click");
 
@@ -357,6 +357,29 @@ export class PopupMenuComponent implements PopupMenuVariantInput {
     }
 
     /**
+     * @description Opens the menu at a point, such as where something was dropped, as a right-click there would: on the
+     * element of the target under the point, or on the target itself when the point is outside it. With a `filter`, it
+     * opens only on an element there that matches. The `anchor` and the connection points are ignored, as with
+     * `openAtPointer`, and a menu that is open already closes first. The focus goes back where it was when the menu
+     * closes.
+     * @param x The distance from the viewport's left edge, in CSS pixels, as a pointer event's `clientX` is.
+     * @param y The distance from the viewport's top edge, in CSS pixels, as a pointer event's `clientY` is.
+     */
+    public openMenuAt(x: number, y: number): void {
+        const targetElement = this.#element(this.target());
+        if (!targetElement) {
+            return;
+        }
+        const contextElement = this.#openingElement(this.#document.elementFromPoint?.(x, y) ?? null, targetElement);
+        if (contextElement === null) {
+            return;
+        }
+        this.#closeForReopening();
+        const event = new MouseEvent("contextmenu", { clientX: x, clientY: y });
+        this.openFor(event, targetElement, contextElement, { x, y });
+    }
+
+    /**
      * @description Opens the menu as the keyboard does, with its first (or last) item highlighted.
      * @param viaContextMenuKey Whether the menu opens from the ContextMenu key or Shift+F10.
      * @param focus The item to highlight: "first" (ArrowDown, Enter, Space) or "last" (ArrowUp).
@@ -373,6 +396,16 @@ export class PopupMenuComponent implements PopupMenuVariantInput {
     public setRestoreFocusForKeyboard(): void {
         if (this.#open) {
             this.#open.restoreFocus = true;
+        }
+    }
+
+    /** Closes the open menu, if any, for one opening at a new point: the focus stays with the new menu. */
+    #closeForReopening(): void {
+        const open = this.#open;
+        if (open) {
+            open.restoreFocus = false;
+            open.ref?.close();
+            this.#open = null;
         }
     }
 
@@ -489,9 +522,11 @@ export class PopupMenuComponent implements PopupMenuVariantInput {
         state.ref.close();
     }
 
-    private createMenu(event: MouseEvent, state: OpenMenuState): PopupRef {
-        const anchor = this.getPopupAnchor(event);
-        const anchorConnectionPoint = this.openAtPointer() ? undefined : this.anchorConnectionPoint();
+    /** Makes the menu's popup: at `point` when one is given, otherwise where the event and the inputs put it. */
+    private createMenu(event: MouseEvent, state: OpenMenuState, point?: Point): PopupRef {
+        const anchor = point ?? this.getPopupAnchor(event);
+        const atPoint = point !== undefined || this.openAtPointer();
+        const anchorConnectionPoint = atPoint ? undefined : this.anchorConnectionPoint();
         const targetId = this.#element(this.target())?.id ?? "";
         const data: PopupMenuListConfig = {
             ariaLabel: this.ariaLabel,
@@ -524,7 +559,7 @@ export class PopupMenuComponent implements PopupMenuVariantInput {
             minWidth: toCssValue(this.minWidth()),
             offset: this.offset(),
             popupClass: this.userClass(),
-            popupConnectionPoint: this.openAtPointer() ? undefined : this.popupConnectionPoint(),
+            popupConnectionPoint: atPoint ? undefined : this.popupConnectionPoint(),
             restoreFocus: false,
             width: toCssValue(this.width())
         });
@@ -554,7 +589,7 @@ export class PopupMenuComponent implements PopupMenuVariantInput {
         return anchor;
     }
 
-    private openFor(event: MouseEvent, targetElement: HTMLElement, contextElement: HTMLElement): void {
+    private openFor(event: MouseEvent, targetElement: HTMLElement, contextElement: HTMLElement, point?: Point): void {
         const opener = this.#document.activeElement as HTMLElement | null;
         const hasOpener = !!opener && opener !== this.#document.body;
         // Focus in another menu (a menubar moving to the next menu) leaves with that menu, so it can't come back there.
@@ -580,7 +615,7 @@ export class PopupMenuComponent implements PopupMenuVariantInput {
         };
         // Before the menu is made, so a name and items worked out from it are the menu's from its first render.
         this.#contextElement.set(state.contextElement);
-        const ref = this.createMenu(event, state);
+        const ref = this.createMenu(event, state, point);
         state.ref = ref;
         this.#open = state;
         this.open.emit();
@@ -690,10 +725,8 @@ export class PopupMenuComponent implements PopupMenuVariantInput {
                         open.ref?.close();
                         return;
                     }
-                    // A context menu opens again at the new point; focus stays with the new menu.
-                    open.restoreFocus = false;
-                    open.ref?.close();
-                    this.#open = null;
+                    // A context menu opens again at the new point.
+                    this.#closeForReopening();
                 }
                 if (trigger === "contextmenu") {
                     handledContextMenuEvents.add(e);

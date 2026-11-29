@@ -192,4 +192,67 @@ describe("popup menu contextElement", () => {
             expect(host.menu().contextElement()).toBe(cut);
         });
     });
+
+    describe("opened at a point with openMenuAt()", () => {
+        /** Says what is under every point from now on. */
+        const under = (element: Element | null): void => {
+            Object.assign(document, { elementFromPoint: (): Element | null => element });
+        };
+
+        beforeEach(async () => {
+            host.trigger.set("none");
+            await settle();
+        });
+
+        afterEach(() => {
+            delete (document as Partial<Document>).elementFromPoint;
+        });
+
+        it("opens at the point, whatever the anchor, on the element of the target there", async () => {
+            host.anchored.set(true);
+            await settle();
+            const create = vi.spyOn(TestBed.inject(PopupService), "create");
+            onTestFinished(() => create.mockRestore());
+            const label = copy.querySelector(".label")!;
+            under(label);
+            host.menu().openMenuAt(40, 12);
+            await settle();
+
+            expect(menus()).toHaveLength(1);
+            expect(host.menu().contextElement()).toBe(label);
+            expect(create.mock.calls.map(([settings]) => settings.anchor)).toEqual([{ x: 40, y: 12 }]);
+        });
+
+        it("opens on the target itself at a point outside it, and closes a menu open already", async () => {
+            under(document.body);
+            host.menu().openMenuAt(300, 300);
+            await settle();
+
+            expect(host.menu().contextElement()).toBe(toolbar);
+
+            under(cut);
+            host.menu().openMenuAt(20, 12);
+            await settle();
+
+            expect(menus()).toHaveLength(1);
+            expect(host.menu().contextElement()).toBe(cut);
+        });
+
+        it("with a filter, opens only on an element there that matches, the closest one around it", async () => {
+            host.filter.set(".tool");
+            await settle();
+            under(root.querySelector(".caption"));
+            host.menu().openMenuAt(5, 12);
+            await settle();
+
+            expect(menus()).toEqual([]);
+
+            under(copy.querySelector(".label"));
+            host.menu().openMenuAt(40, 12);
+            await settle();
+
+            expect(menus()).toHaveLength(1);
+            expect(host.menu().contextElement()).toBe(copy);
+        });
+    });
 });

@@ -16876,7 +16876,7 @@
         "required": true
       },
       {
-        "description": "What opens the menu: a click on the target, a right-click on it, or `\"none\"` to open it only\nthrough `openMenu()`.",
+        "description": "What opens the menu: a click on the target, a right-click on it, or `\"none\"` to open it only\nfrom code, through `openMenu()` or `openMenuAt()`.",
         "kind": "input",
         "name": "trigger",
         "type": "PopupMenuTrigger",
