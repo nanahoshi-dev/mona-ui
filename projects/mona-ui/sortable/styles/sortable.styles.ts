@@ -5,7 +5,8 @@
  */
 export const SORTABLE_ITEM_CLASSES = `
     [&.cdk-drag-placeholder]:opacity-40
-    [&.cdk-drag-preview]:shadow-(--shadow-overlay) [&.cdk-drag-preview]:backdrop-blur-sm
+    [&.cdk-drag-preview]:shadow-(--shadow-overlay)
+    [&.cdk-drag-preview]:[backdrop-filter:var(--mona-effect-overlay-backdrop-filter,none)]
     [.cdk-drop-list-dragging_&:not(.cdk-drag-placeholder)]:transition-transform
     [.cdk-drop-list-dragging_&:not(.cdk-drag-placeholder)]:duration-200
     [.cdk-drop-list-dragging_&:not(.cdk-drag-placeholder)]:ease-[cubic-bezier(0.2,0,0,1)]

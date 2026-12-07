@@ -133,7 +133,8 @@ export const sidebarGroupHeaderThemeVariants = cva(
 export const sidebarGroupLabelThemeVariants = cva(
     `
         flex grow-1 items-center shrink-0
-        text-xs font-medium whitespace-nowrap text-(--color-sidebar-foreground)/70
+        text-xs font-medium whitespace-nowrap
+        [color:var(--mona-sidebar-group-label-color,color-mix(in_oklab,var(--color-sidebar-foreground)_70%,transparent))]
         transition-[opacity,visibility] duration-(--mona-motion-standard) ease-out
         motion-reduce:transition-none
     `,

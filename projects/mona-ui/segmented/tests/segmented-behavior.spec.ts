@@ -163,7 +163,7 @@ describe("segmented behavior", () => {
 
         it("the option paints its own background until then", () => {
             expect(segmentedOptionThemeVariants({}).split(/\s+/)).toContain(
-                "data-[selected='true']:not-data-[indicator]:bg-primary"
+                "data-[selected='true']:not-data-[indicator]:[background-color:var(--mona-segmented-indicator-background,var(--color-primary))]"
             );
         });
 
