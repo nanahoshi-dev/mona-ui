@@ -233,10 +233,18 @@ describe("SegmentedComponent", () => {
 
         it("owns selected surface styling on the indicator", () => {
             const indicator = getIndicator(fixture);
-            expect(indicator?.classList.contains("bg-primary")).toBe(true);
+            expect(
+                indicator?.classList.contains(
+                    "[background-color:var(--mona-segmented-indicator-background,var(--color-primary))]"
+                )
+            ).toBe(true);
             expect(indicator?.classList.contains("shadow-sm")).toBe(true);
             expect(indicator?.classList.contains("ring-1")).toBe(true);
-            expect(indicator?.classList.contains("ring-selected-border")).toBe(true);
+            expect(
+                indicator?.classList.contains(
+                    "[--tw-ring-color:var(--mona-segmented-indicator-ring,var(--color-selected-border))]"
+                )
+            ).toBe(true);
         });
 
         it("does not apply selected background, shadow, or ring directly to option labels", () => {
@@ -252,7 +260,11 @@ describe("SegmentedComponent", () => {
         it("drives selected and unselected text colors on option labels", () => {
             const labels = getLabels(fixture);
             expect(labels[0].getAttribute("data-selected")).toBe("true");
-            expect(labels[0].classList.contains("data-[selected='true']:text-primary-foreground")).toBe(true);
+            expect(
+                labels[0].classList.contains(
+                    "data-[selected='true']:[color:var(--mona-segmented-selected-foreground,var(--color-primary-foreground))]"
+                )
+            ).toBe(true);
             expect(labels[1].getAttribute("data-selected")).toBe("false");
             expect(labels[1].classList.contains("data-[selected='false']:text-muted-foreground")).toBe(true);
         });

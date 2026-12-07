@@ -45,12 +45,12 @@ export const segmentedOptionThemeVariants = cva(
         data-[disabled='true']:cursor-not-allowed
         data-[disabled='true']:opacity-50
         data-[disabled='true']:text-disabled-foreground
-        data-[selected='true']:text-primary-foreground
+        data-[selected='true']:[color:var(--mona-segmented-selected-foreground,var(--color-primary-foreground))]
         data-[selected='false']:text-muted-foreground
         data-[selected='false']:hover:bg-hover data-[selected='false']:hover:text-foreground
         data-[disabled='true']:data-[selected='false']:text-disabled-foreground
         data-[selected='true']:transition-none
-        data-[selected='true']:not-data-[indicator]:bg-primary
+        data-[selected='true']:not-data-[indicator]:[background-color:var(--mona-segmented-indicator-background,var(--color-primary))]
         has-[input:focus-visible]:z-20
         has-[input:focus-visible]:outline-2
         has-[input:focus-visible]:outline-offset-1
@@ -89,7 +89,8 @@ export const segmentedIndicatorThemeVariants = cva(
     `
         pointer-events-none absolute top-0 left-0
         border-2 border-transparent forced-colors:border-[Highlight]
-        bg-primary shadow-sm ring-1 ring-selected-border
+        [background-color:var(--mona-segmented-indicator-background,var(--color-primary))] shadow-sm ring-1
+        [--tw-ring-color:var(--mona-segmented-indicator-ring,var(--color-selected-border))]
         data-[disabled='true']:opacity-50
         motion-reduce:transition-none
     `,

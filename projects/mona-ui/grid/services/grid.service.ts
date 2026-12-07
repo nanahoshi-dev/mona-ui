@@ -122,6 +122,8 @@ interface GridRowState {
     readonly occurrences: Map<string, number>;
     readonly rowKey: GridKeySelector<unknown> | null;
     rows: ImmutableList<Row>;
+    /** Flat rows indexed by their data reference so unchanged items keep their Row across sorted updates. */
+    readonly rowsByItem: Map<Record<PropertyKey, unknown>, { readonly key: unknown; readonly row: Row }>;
     /** What each row's identity was made from, so a repeated one is found without hashing the identity strings. */
     readonly seen: Set<unknown>;
 }
@@ -757,7 +759,7 @@ export class GridService {
             return null;
         }
         const locale = this.#i18n.localeId();
-        const sorts = this.serverBindingEnabled() ? [] : this.#sortDescriptors();
+        const sorts = this.serverBindingEnabled() || this.sortableOptions().manual ? [] : this.#sortDescriptors();
         const expandedKeys = this.treeExpandedKeys();
         return buildGridTreeView(this.#treeStructure(), {
             isExpanded: row => expandedKeys.contains(this.getRowIdentityKey(row)),
@@ -801,7 +803,9 @@ export class GridService {
             dir: d.dir ?? "asc"
         }));
         const groupFields = new Set(groupSorts.map(sort => sort.field));
-        const columnSorts = this.#sortDescriptors().filter(sort => !groupFields.has(sort.field));
+        const columnSorts = this.sortableOptions().manual
+            ? []
+            : this.#sortDescriptors().filter(sort => !groupFields.has(sort.field));
         if (filters.length === 0 && groupSorts.length === 0 && columnSorts.length === 0) {
             // Nothing to filter or sort: the rows are the view, without copying them.
             return rows;
@@ -2163,6 +2167,15 @@ export class GridService {
         if (children == null && Array.isArray(value) && this.appendRows(value, rowKey)) {
             return;
         }
+        const previous = this.#rowState;
+        const canReuse =
+            children == null &&
+            previous != null &&
+            previous.rowKey === rowKey &&
+            previous.rows === this.rows() &&
+            !previous.duplicateKey &&
+            !(Array.isArray(value) && sameItemReferences(value, previous.items));
+        const reusable = canReuse ? previous.rowsByItem : null;
         const state: GridRowState = {
             duplicateKey: false,
             items: [],
@@ -2170,13 +2183,14 @@ export class GridService {
             occurrences: new Map(),
             rowKey,
             rows: ImmutableList.create(),
+            rowsByItem: new Map(),
             seen: new Set()
         };
         const rows: Row[] = [];
         const parents = new Map<string, string | null>();
         if (children == null) {
             for (const data of value) {
-                rows.push(this.readRow(data, state, true));
+                rows.push(this.readRow(data, state, true, reusable));
             }
         } else {
             // The items on the path from the root, so an item that contains itself can't loop forever.
@@ -2250,6 +2264,7 @@ export class GridService {
         this.sortableOptions.set({
             mode: "single",
             allowUnsort: true,
+            manual: false,
             showIndices: true,
             ...options,
             enabled: options.enabled !== false
@@ -2837,8 +2852,27 @@ export class GridService {
     }
 
     /** Wraps an item in a row; a repeated item or key still gets its own identity, so rows never collide. */
-    private readRow(data: Record<PropertyKey, unknown>, state: GridRowState, flat: boolean): Row {
+    private readRow(
+        data: Record<PropertyKey, unknown>,
+        state: GridRowState,
+        flat: boolean,
+        reusable: ReadonlyMap<Record<PropertyKey, unknown>, { readonly key: unknown; readonly row: Row }> | null = null
+    ): Row {
         const key = this.getRowUidKey(data, state.rowKey);
+        const cached = reusable?.get(data);
+        if (cached != null && Object.is(cached.key, key)) {
+            const source = key == null ? data : typeof key === "symbol" ? cached.row.uid : key;
+            const seenCount = state.seen.size;
+            state.seen.add(source);
+            if (state.seen.size > seenCount) {
+                if (flat) {
+                    state.items.push(data);
+                    state.keys.push(key);
+                    state.rowsByItem.set(data, cached);
+                }
+                return cached.row;
+            }
+        }
         const uid = this.getRowUid(data, key);
         // Two keys give the same identity only when they're equal, except symbols with the same description.
         const source = key == null ? data : typeof key === "symbol" ? uid : key;
@@ -2853,11 +2887,15 @@ export class GridService {
                 state.duplicateKey = true;
             }
         }
+        const row = new Row(data, rowUid);
         if (flat) {
             state.items.push(data);
             state.keys.push(key);
+            if (!state.rowsByItem.has(data)) {
+                state.rowsByItem.set(data, { key, row });
+            }
         }
-        return new Row(data, rowUid);
+        return row;
     }
 
     private reconcileColumn(config: ColumnConfig, previous: Column | undefined): Column {
@@ -3163,6 +3201,21 @@ export class GridService {
 
 function sameAddress(left: GridCellAddress, right: GridCellAddress): boolean {
     return left.rowUid === right.rowUid && left.columnId === right.columnId;
+}
+
+function sameItemReferences(
+    left: readonly Record<PropertyKey, unknown>[],
+    right: readonly Record<PropertyKey, unknown>[]
+): boolean {
+    if (left.length !== right.length) {
+        return false;
+    }
+    for (let index = 0; index < left.length; index++) {
+        if (left[index] !== right[index]) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /** A data item's children in a tree grid, or `null` when it has none. */

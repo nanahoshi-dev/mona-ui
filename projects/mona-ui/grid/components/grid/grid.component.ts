@@ -61,6 +61,7 @@ import {
 import { SortDirection } from "@nanahoshi/mona-ui/query";
 import { twMerge } from "tailwind-merge";
 import { v4 } from "uuid";
+import { GRID_DEFAULT_VIRTUAL_ROW_HEIGHT } from "../../constants/grid-virtual-scroll.constants";
 import { GridColumnResizeHandlerDirective } from "../../directives/grid-column-resize-handler.directive";
 import { GridDetailTemplateDirective } from "../../directives/grid-detail-template.directive";
 import { GridLockedCellDirective } from "../../directives/grid-locked-cell.directive";
@@ -629,6 +630,55 @@ export class GridComponent<T> implements GridVariantInput {
                 this.#focusBody();
             }
         });
+    }
+
+    /**
+     * Scrolls the grid body to a vertical offset in pixels.
+     * @param offset Distance from the top of the grid body, in pixels.
+     */
+    public scrollTo(offset: number): void {
+        const scrollElement = this.gridService.bodyScrollElement();
+        if (scrollElement != null) {
+            scrollElement.scrollTop = Math.max(0, offset);
+        }
+    }
+
+    /**
+     * Scrolls the row for `key` into view without changing focus or selection: the row whose `rowKey` value is
+     * `key`, or, in a grid with no `rowKey`, the row of the item `key`. In a virtual grid, an out-of-view row
+     * is scrolled to the middle of the viewport.
+     * @param key The row's `rowKey` value, or its data item.
+     */
+    public scrollToRow(key: unknown): void {
+        const rowUid = this.gridService.findRowUid(key);
+        if (rowUid == null) {
+            return;
+        }
+        const virtualOptions = this.gridService.virtualScrollOptions();
+        if (virtualOptions.enabled) {
+            const scrollElement = this.gridService.bodyScrollElement();
+            const index = this.gridService
+                .bodyRows()
+                .findIndex(bodyRow => bodyRow.type === "data" && bodyRow.row.uid === rowUid);
+            if (scrollElement == null || index < 0) {
+                return;
+            }
+            const rowHeight = virtualOptions.height ?? GRID_DEFAULT_VIRTUAL_ROW_HEIGHT;
+            const top = index * rowHeight;
+            const before = scrollElement.scrollTop;
+            const clientHeight = scrollElement.clientHeight;
+            if (clientHeight > 0 && top >= before && top + rowHeight <= before + clientHeight) {
+                return;
+            }
+            scrollElement.scrollTop = Math.max(0, clientHeight > 0 ? top - (clientHeight - rowHeight) / 2 : top);
+            return;
+        }
+        this.#gridNavigationService.scrollRenderedRowIntoView(rowUid);
+    }
+
+    /** Returns the grid body's current vertical scroll offset, in pixels. */
+    public scrollTop(): number {
+        return this.gridService.bodyScrollElement()?.scrollTop ?? 0;
     }
 
     protected isColumnDragDisabled(column: Column): boolean {

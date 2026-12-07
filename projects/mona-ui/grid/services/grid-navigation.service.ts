@@ -439,6 +439,18 @@ export class GridNavigationService {
         this.#setFocusedCell(cell.key, cell.value);
     }
 
+    /** Scrolls the rendered row with `rowUid` into view without moving focus. */
+    public scrollRenderedRowIntoView(rowUid: string): boolean {
+        const cell = this.#cells().firstOrDefault(
+            e => e.value.section === "body" && e.value.cellKind !== "detail" && e.value.rowUid === rowUid
+        );
+        if (cell == null) {
+            return false;
+        }
+        cell.value.element.scrollIntoView({ block: "nearest" });
+        return true;
+    }
+
     public setLastFocusedCellKey(key: string): void {
         const data = this.#cellElementDict().get(key);
         if (data) {
