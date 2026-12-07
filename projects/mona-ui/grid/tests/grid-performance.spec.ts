@@ -117,6 +117,38 @@ describe("grid performance", () => {
         expect(root.querySelectorAll("tr[monagridrow]").length).toBe(6);
         expect(root.querySelector("tbody .cdk-drag")).toBeNull();
     });
+
+    it("skips internal sorting and returns rows directly when SortableOptions.manual is true", () => {
+        fixture.componentInstance.group.set([]);
+        fixture.detectChanges();
+        service.setSortableOptions({ manual: true, mode: "single" });
+        service.loadSorts([{ dir: "desc", field: "id" }]);
+
+        expect(service.viewRows()).toBe(service.rows());
+        expect(
+            service
+                .viewRows()
+                .toArray()
+                .map(row => row.data["id"])
+        ).toEqual([1, 2, 3, 4, 5, 6]);
+    });
+
+    it("reuses unchanged Row instances when items are inserted in sorted order", () => {
+        const items = [
+            { id: 1, name: "Alpha", team: "A" },
+            { id: 3, name: "Gamma", team: "A" }
+        ];
+        service.setRows(items, "id");
+        const [alphaRow, gammaRow] = service.rows().toArray();
+
+        const inserted = { id: 2, name: "Beta", team: "A" };
+        service.setRows([items[0], inserted, items[1]], "id");
+        const next = service.rows().toArray();
+
+        expect(next[0]).toBe(alphaRow);
+        expect(next[1].data).toBe(inserted);
+        expect(next[2]).toBe(gammaRow);
+    });
 });
 
 describe("observeGridCellTabStops (GP3)", () => {
