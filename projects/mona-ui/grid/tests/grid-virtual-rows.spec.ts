@@ -1,4 +1,4 @@
-import { Component, signal } from "@angular/core";
+import { Component, signal, viewChild } from "@angular/core";
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
 import type { MockInstance } from "vitest";
 import { GridColumnComponent } from "../components/grid-column/grid-column.component";
@@ -34,6 +34,7 @@ function createFiles(count: number, firstId = 1): FileRow[] {
     `
 })
 class VirtualRowsHostComponent {
+    public readonly grid = viewChild.required(GridComponent);
     public readonly rows = signal(createFiles(1_000));
     public scrollEnds = 0;
 }
@@ -176,5 +177,21 @@ describe("virtual grid rows", () => {
 
         expect(drawnIds(root)[0]).toBe(5_000);
         expect(dataRows(root)[0].getAttribute("data-ruid")).not.toBe(firstUid);
+    });
+
+    it("scrolls to a row by key with scrollToRow and reads/writes offset with scrollTop and scrollTo", async () => {
+        const grid = host.grid();
+        expect(grid.scrollTop()).toBe(0);
+
+        grid.scrollToRow(500);
+        await settle(fixture);
+        // Row 500 is at index 499: centered in the 280 px viewport at 499 * 28 - (280 - 28) / 2 = 13,846.
+        expect(grid.scrollTop()).toBe(499 * ROW_HEIGHT - (VIEWPORT_HEIGHT - ROW_HEIGHT) / 2);
+
+        grid.scrollTo(420);
+        expect(grid.scrollTop()).toBe(420);
+
+        grid.scrollTo(-50);
+        expect(grid.scrollTop()).toBe(0);
     });
 });

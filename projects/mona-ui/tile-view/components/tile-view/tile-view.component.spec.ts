@@ -730,6 +730,17 @@ describe("TileViewComponent", () => {
                 expect(document.activeElement).toBe(listbox());
                 expect(activeText()).toBe("Apple");
             });
+
+            it("reads and writes the viewport scroll offset with scrollTop and scrollTo", () => {
+                const view = host.tileView();
+                expect(view.scrollTop()).toBe(0);
+
+                view.scrollTo(320);
+                expect(view.scrollTop()).toBe(320);
+
+                view.scrollTo(-10);
+                expect(view.scrollTop()).toBe(0);
+            });
         });
     });
 });

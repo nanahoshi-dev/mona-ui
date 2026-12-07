@@ -472,6 +472,14 @@ export class TileViewComponent<T = unknown> implements TileViewVariantInputs {
     }
 
     /**
+     * Scrolls the tile viewport to a vertical offset in pixels.
+     * @param offset Distance from the top of the viewport, in pixels.
+     */
+    public scrollTo(offset: number): void {
+        this.viewport().elementRef.nativeElement.scrollTop = Math.max(0, offset);
+    }
+
+    /**
      * Scrolls the tile of the item with this key into view, if it isn't in view already.
      * @param key The item's key, as `itemKey` gives it.
      */
@@ -480,6 +488,11 @@ export class TileViewComponent<T = unknown> implements TileViewVariantInputs {
         if (index !== undefined) {
             this.scrollToIndex(index);
         }
+    }
+
+    /** Returns the tile viewport's current vertical scroll offset, in pixels. */
+    public scrollTop(): number {
+        return this.viewport().elementRef.nativeElement.scrollTop;
     }
 
     protected contextOf(cell: TileCell<T>): TileViewItemTemplateContext<T> {
