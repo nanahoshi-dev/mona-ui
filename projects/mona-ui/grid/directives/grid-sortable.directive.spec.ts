@@ -100,6 +100,7 @@ describe("GridSortableDirective", () => {
 
         expect(gridService.sortableOptions()).toEqual({
             enabled: true,
+            manual: false,
             mode: "multiple",
             allowUnsort: false,
             showIndices: true
